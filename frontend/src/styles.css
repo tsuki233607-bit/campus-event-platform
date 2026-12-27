@@ -1,0 +1,256 @@
+:root {
+  --brand: #176b57;
+  --brand-dark: #0f4f40;
+  --brand-deep: #0b3b30;
+  --brand-soft: #e8f3ee;
+  --brand-mist: #f1f7f3;
+  --ink: #1b342d;
+  --ink-soft: #3c544c;
+  --muted: #6d8078;
+  --line: #e0e8e1;
+  --line-strong: #cbd9d0;
+  --paper: #f3f6f1;
+  --panel: #ffffff;
+  --amber: #b96a1d;
+  --amber-soft: #fff4e2;
+  --red: #b5453d;
+  --red-soft: #fdeceb;
+  --shadow-sm: 0 2px 10px rgba(24, 61, 48, 0.04);
+  --shadow-md: 0 12px 36px rgba(24, 61, 48, 0.08);
+  --radius: 18px;
+  --el-color-primary: #176b57;
+  --el-color-primary-light-3: #4f9481;
+  --el-color-primary-light-5: #82b4a5;
+  --el-color-primary-light-7: #b7d7cc;
+  --el-color-primary-light-8: #d2e6de;
+  --el-color-primary-light-9: #edf5f1;
+  --el-color-primary-dark-2: #125445;
+  --el-color-success: #23775d;
+  --el-color-warning: #b96a1d;
+  --el-color-danger: #b5453d;
+  --el-border-radius-base: 10px;
+  --el-font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+textarea {
+  font-family: inherit;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin-top: 0;
+}
+
+.page {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 30px 28px 72px;
+}
+
+.page-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 22px;
+  flex-wrap: wrap;
+}
+
+.eyebrow {
+  color: var(--brand);
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  font-weight: 700;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+
+.page-title {
+  font-size: clamp(25px, 3vw, 34px);
+  line-height: 1.25;
+  margin: 0 0 8px;
+  letter-spacing: -0.02em;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.page-subtitle {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.soft-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--brand-dark);
+  background: var(--brand-soft);
+  white-space: nowrap;
+}
+
+.soft-chip.grey {
+  color: #5a6b65;
+  background: #edf1ee;
+}
+
+.soft-chip.amber {
+  color: var(--amber);
+  background: var(--amber-soft);
+}
+
+.soft-chip.red {
+  color: var(--red);
+  background: var(--red-soft);
+}
+
+.soft-chip.plain {
+  color: var(--ink-soft);
+  background: transparent;
+  border: 1px solid var(--line);
+}
+
+.empty-state {
+  padding: 58px 24px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.empty-state strong {
+  display: block;
+  color: var(--ink);
+  font-size: 17px;
+  margin-bottom: 8px;
+}
+
+.section-title {
+  font-size: 17px;
+  font-weight: 800;
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.section-title .count {
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 12px;
+  background: var(--paper);
+  border-radius: 99px;
+  padding: 2px 9px;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  background: var(--brand);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.el-button {
+  font-weight: 600;
+}
+
+.el-button--primary {
+  box-shadow: 0 6px 16px rgba(23, 107, 87, 0.18);
+}
+
+.el-tag {
+  border-radius: 99px;
+  font-weight: 600;
+}
+
+.el-dialog {
+  border-radius: 20px;
+  overflow: hidden;
+}
+
+.el-dialog__title {
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.el-table {
+  --el-table-border-color: var(--line);
+  --el-table-header-bg-color: #f6f9f6;
+  --el-table-header-text-color: #51685e;
+  --el-table-row-hover-bg-color: #f6faf7;
+  border-radius: 12px;
+}
+
+.el-table th.el-table__cell {
+  font-weight: 700;
+  font-size: 12.5px;
+}
+
+.fade-up-enter-active {
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.fade-up-enter-from {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+@media (max-width: 720px) {
+  .page {
+    padding: 22px 16px 56px;
+  }
+}

@@ -1,75 +1,313 @@
-# 多校区校园活动推荐与名额分配系统
+# CampusFlow · 多校区校园活动推荐与名额分配系统
 
-Campus Event Platform · Web 开发课程期末项目（第七题）
+Web 开发课程期末项目（第七题）初版实现。面向多校区讲座、竞赛和社团活动，已完成活动发布与审核、可解释推荐、报名与取消、候补与复核递补、主办方名单及校区统计的完整 P0 闭环。
 
-面向多校区讲座、竞赛和社团活动，完成活动发布与审核、个性化推荐、报名、取消、候补及递补的完整业务流程。
+> 当前版本：`v0.1.0`，初版可运行实现。后端采用 Spring Boot 3.5.16（与计划书的 4.x 选型有差异，见文末“初版边界”）。界面为无构建主题插件的 Vue 3 单页应用，前后端同源部署在一个可执行 JAR 中。
 
-> 当前状态：仓库初始化，业务功能尚未实现。下列内容为开发范围与验收目标，勾选项随实际实现更新。
+![学生推荐页](docs/screenshots/02-student-recommend.png)
 
-## 用户角色
+## 已实现的功能
 
-| 角色 | 主要功能 |
+| 角色 | 已实现能力 |
 | --- | --- |
-| 学生 | 维护兴趣与空闲时段，浏览推荐，报名、取消报名、加入或退出候补 |
-| 活动主办方 | 设置活动主题、校区、举办时间、报名条件和名额，查看报名情况 |
-| 校区管理员 | 审核活动，查看管辖校区的活动与参与统计 |
+| 学生 | 登录/注销；按兴趣、校区、空闲时间查看可解释推荐；报名、取消；满额加入候补、退出候补；查看候补号、报名状态及被跳过原因；维护兴趣标签与具体空闲时段。 |
+| 活动主办方 | 查看自己的活动与流转状态；新建、编辑草稿或已驳回活动；提交审核/重新提交；查看报名与候补名单、跳过说明及完整操作日志。 |
+| 校区管理员 | 仅查看本校区活动；审核通过或填写原因驳回；查看审核轨迹；查看本校区已通过活动的容量、有效报名、候补、取消/退出/跳过及名额使用率。 |
 
-## 核心功能
+核心规则：
 
-- [ ] 登录认证、角色权限与校区数据范围控制。
-- [ ] 多校区、兴趣标签与学生空闲时段维护。
-- [ ] 活动发布、审核、查询与条件筛选。
-- [ ] 按兴趣、校区和时间匹配程度排序，并展示推荐理由。
-- [ ] 报名资格校验、时间冲突检测与剩余名额检查。
-- [ ] 报名、取消及候补队列管理。
-- [ ] 名额释放后按候补顺序重新检查资格，记录跳过原因并完成递补。
-- [ ] 活动参与统计、关键操作记录与验收测试报告。
+- **推荐与资格分离**：候选为已通过且尚未开始的活动。先按固定权重计算匹配分并展示理由，再独立标注可报名、已满可候补、年级/校区不符、时间冲突等状态。高分但不合格仍可排在前面，提交报名时由后端拒绝。
+- **固定、可复现的评分**：兴趣 50 + 校区 20 + 空闲时间 30。同分按活动开始时间升序，再按活动编号升序。推荐计算不访问时钟或数据库，便于单元测试。
+- **并发安全**：所有影响名额的状态写入先锁活动行、再锁学生行；使用 `READ COMMITTED`、真实 `CONFIRMED` 记录计数和 `(activity_id, student_id)` 唯一约束，不维护易失步的可写占用计数。
+- **取消与递补同事务**：取消已确认报名后，在同一事务内按排队号逐个锁学生并复核窗口、账号、年级、允许校区、时间冲突；不合格写 `SKIPPED` 与原因码，首位合格者转为 `CONFIRMED`，全部完成才提交。
+- **幂等与可追溯**：重复报名/加入候补返回已有结果；重复取消、重复退出候补不会再次触发递补；所有状态变化写入 `operation_log`，包含动作、前后状态、原因码、说明及请求号。
 
-## 关键业务约束
+## 页面预览
 
-1. **推荐与资格分离**：推荐排序不代表可报名，提交报名时仍需检查当前资格、时间冲突和剩余名额。
-2. **并发不超额**：多人同时争抢名额时，成功报名人数不得超过活动容量。
-3. **操作可重复提交**：同一学生重复报名不得产生重复有效记录，也不得重复占用名额。
-4. **时间冲突受控**：同一学生报名不同活动时，包括并发提交，均须避免冲突报名。
-5. **递补有序且可解释**：按候补顺序重新校验资格，跳过不符合条件者并保留原因。
-6. **后端强制校验**：权限、资格与名额规则由后端执行，不能依赖前端按钮限制。
-
-## 核心验收场景
-
-| 场景 | 预期结果 |
+| 登录页 | 运营配置（主办方） |
 | --- | --- |
-| 两名学生同时抢最后一个名额 | 仅一人报名成功 |
-| 同一学生重复提交报名 | 仅保留一条有效报名，名额只占用一次 |
-| 同一学生同时报名两场时间冲突的活动 | 不得同时报名成功 |
-| 已报名者取消，队首候补者已有冲突活动 | 记录跳过原因，递补给下一位符合条件的学生 |
-| 同一名额的递补处理被重复触发 | 不得超额或重复分配 |
-| 不同兴趣、校区和空闲时段的学生浏览推荐 | 排序与推荐理由体现差异 |
-| 学生或其他校区管理员访问受限接口 | 后端拒绝越权操作 |
+| ![登录页](docs/screenshots/01-login.png) | ![主办方活动](docs/screenshots/07-organizer-activities.png) |
 
-## 初步技术方案
+更多截图见 [docs/screenshots](docs/screenshots)。界面截图由无头 Chrome 在真实运行的本初版上完成登录和交互后截取，覆盖学生、主办方、管理员三个角色及手机宽度布局。
 
-以下为拟采用方案，具体版本与实现方式将在开发启动时确定。
+## 技术栈
 
-- 前端：Vue 3 + TypeScript + Vite。
-- 后端：Spring Boot，单体应用，按业务模块组织。
-- 数据库：MySQL，使用事务、约束与必要的锁保证报名和递补一致性。
-- 推荐：可解释的规则打分，结合兴趣、校区和时间匹配程度。
-- 部署：Linux + Nginx，一个网站、一个后端应用与一个业务数据库。
-- 验证：接口测试、并发场景测试、权限测试及数据库结果核对。
+| 层 | 选型 |
+| --- | --- |
+| 前端 | Vue 3.5.48、TypeScript、Vite 6.4.6、Vue Router 4.6.5（hash 路由）、Element Plus 2.14.10、Axios、dayjs |
+| 后端 | Java 17、Spring Boot 3.5.16、Spring Security 6（标准会话 + CSRF）、Spring MVC、Spring JDBC、Bean Validation |
+| 数据库 | MySQL 8.0，InnoDB，`utf8mb4`；真实 MySQL 做测试，不用 H2 替代 |
+| 打包与交付 | Maven Wrapper；前端产物写入后端静态资源目录；一个可执行 JAR；Nginx 反代样例和 systemd 样例 |
 
-## 开发里程碑
+请求链路：浏览器 → 同源 `/api`（开发时 Vite 代理）→ Spring Security/CSRF → Controller → Service/Transactions → MySQL。生产环境由 Nginx 终止 TLS 后反代到 `127.0.0.1:8080`，JAR 内部直接提供前端资源。
 
-1. 明确业务规则、数据模型和接口，部署最小项目骨架。
-2. 完成账号权限、活动发布审核与报名取消主流程。
-3. 完成并发控制、时间冲突检查、候补与递补。
-4. 完成可解释推荐、统计及界面整合。
-5. 完成测试、部署说明、设计报告与答辩演示材料。
+## 目录
 
-## 本地获取
-
-```bash
-git clone https://github.com/tsuki233607-bit/campus-event-platform.git
-cd campus-event-platform
+```text
+campus-event-platform/
+├─ backend/
+│  ├─ pom.xml、mvnw、mvnw.cmd、.mvn/            # 后端与 Maven Wrapper
+│  ├─ src/main/java/com/campus/event/            # 主程序、安全、接口、服务、仓储
+│  ├─ src/main/resources/application.yml         # 默认配置（均为环境变量可覆盖）
+│  ├─ src/main/resources/db/schema.sql           # 11张业务表，幂等建表
+│  ├─ src/main/resources/static/                 # Vite 构建产物（被 JAR 内嵌）
+│  └─ src/test/                                  # 纯单元测试 + 真实 HTTP/MySQL 集成测试
+├─ frontend/
+│  ├─ src/views/                                 # 登录与三角色页面
+│  ├─ src/components/AppShell.vue                # 顶栏、角色导航、退出
+│  ├─ src/api/http.ts、src/auth.ts               # CSRF、会话、前端状态
+│  └─ package.json、package-lock.json、vite.config.ts
+├─ deploy/                                       # Nginx / systemd 配置样例
+├─ scripts/create-databases.sql                  # 开发库、测试库建库脚本
+├─ docs/                                         # 截图、测试报告
+├─ 多校区校园活动平台_十天开发计划修订与实施方案.docx
+└─ README.md
 ```
 
-项目运行命令、数据库初始化与部署步骤将在实现后补充。
+## 快速开始
+
+### 1. 准备
+
+- JDK 17（本初版在 `D:\Java\jdk_17`、17.0.12 验证）
+- Node.js 24 + npm（仅当修改前端后重新构建时需要）
+- MySQL 8（本初版在 8.0.45 验证）
+
+SQL 结构与数据访问按 MySQL 8 编写。先以有建库权限的账号执行：
+
+```powershell
+mysql -h 127.0.0.1 -P 3306 -u root -p < scripts/create-databases.sql
+```
+
+这会创建 `campus_event` 与 `campus_event_test`。也可以使用自己的库名/账号，下面通过环境变量指定。**不要把测试库指向开发库或生产库：测试会清空自己的所有表。**
+
+### 本地项目数据库（3307）的自主启停
+
+本机当前使用项目隔离的 MySQL 实例：数据在 `.runtime/mysql-data`，端口为 `127.0.0.1:3307`。它**不是** Windows 的 `MySQL80` 系统服务，不会开机自启；电脑重启、后台任务被取消或手动停止后，运行后端前先执行下面的启动命令。
+
+在仓库根目录 `D:\codex\campus-event-platform` 打开 PowerShell，执行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-local-db.ps1
+```
+
+脚本会：
+
+- 检查 `3307` 是否已经在运行；已在运行则直接提示，无需重复启动；
+- 自动创建缺失的数据目录并首次初始化，已有数据库数据会保留，不会重新灌数据；
+- 在后台启动 `mysqld.exe`，等待可连接后创建/确认 `campus_event`、`campus_event_test` 两个库；
+- 看到 `[local-db] MySQL is ready on 127.0.0.1:3307` 即成功。
+
+停止数据库（按正常流程关闭，不删除数据）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\stop-local-db.ps1
+```
+
+其他说明：
+
+- MySQL 默认安装在 `D:\MySQL\MySQL Server 8.0`；如果重装到其他位置，在命令后加参数，例如：`... -File .\scripts\start-local-db.ps1 -MySqlHome 'C:\Program Files\MySQL\MySQL Server 8.0'`。
+- 若不想后台运行，可在启动脚本后加 `-Foreground`，在当前 PowerShell 窗口前台运行，按 `Ctrl+C` 停止。
+- 日志位于 `.runtime/mysql.err.log`，PID 记录在 `.runtime/mysql.pid`。
+- 这个开发实例只监听本机回环地址 `127.0.0.1:3307`，`root` 为空密码，仅供本地开发；不要将 3307 暴露到公网或照搬到生产环境。
+- 如果停止后仍要使用项目，**只需先运行启动脚本，再在 IDEA 或命令行运行后端**；数据库启动成功并不会自动启动后端。
+
+### 2. 配置并启动后端
+
+在 PowerShell 中：
+
+```powershell
+$env:JAVA_HOME = 'D:\Java\jdk_17'
+$env:DB_URL = 'jdbc:mysql://127.0.0.1:3306/campus_event?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&rewriteBatchedStatements=true'
+$env:DB_USERNAME = 'root'
+$env:DB_PASSWORD = '你的数据库密码'
+$env:APP_DEMO_PASSWORD = '选择一个至少8位的演示口令'
+
+cd backend
+.\mvnw.cmd spring-boot:run
+```
+
+首次构建会下载 Maven 依赖。也可以先打包再运行：
+
+```powershell
+.\mvnw.cmd -DskipTests package
+java -jar target\campus-event-platform.jar
+```
+
+仓库中已有包含前端构建产物的可执行包位置：`backend/target/campus-event-platform.jar`（构建产物默认不入 Git）。启动后访问 <http://localhost:8080>。健康检查：<http://localhost:8080/api/health>。
+
+若数据库为空，启动时自动写入 2 个校区、5 名学生、2 名主办方、2 名管理员、8 个兴趣标签及 9 场虚构活动。**只有校区表为空时才写入，不会覆盖已有业务数据。**
+
+> 若 Maven Wrapper 提示无法写入用户目录缓存，可把 Maven 用户目录和本地仓库指到一个可写目录后再运行，例如：
+> ```powershell
+> $env:MAVEN_USER_HOME = 'D:\codex\maven-home'
+> .\mvnw.cmd "-Dmaven.repo.local=D:\codex\maven-repo" spring-boot:run
+> ```
+> 首次运行仍需联网下载依赖；之后可复用缓存。
+
+### 在 IntelliJ IDEA 中运行并打开网页
+
+当前初版的前端构建产物已经放在 `backend/src/main/resources/static`，因此 **IDEA 直接运行后端主类就会在同一地址提供网页和接口**，不需要先另起一个 Vite 进程。
+
+1. 用 IDEA 打开 `backend/pom.xml`（或打开 `backend` 目录），等待 Maven 导入完成；Project SDK 选 **JDK 17**。如果打开的是仓库根目录，先确认 `backend/pom.xml` 已被识别为 Maven 项目。
+2. 先按上一节执行 `start-local-db.ps1`，确认本地 MySQL 的 `3307` 端口已经启动。仓库提供了共享运行配置 `.run/CampusFlow Backend (local).run.xml`：主类 `com.campus.event.CampusEventApplication`、JDK 17、工作目录 `backend`，并把 `DB_URL` 指向本项目本地开发库 `127.0.0.1:3307/campus_event`（账号默认 `root`、空密码）。如果运行配置没有自动出现，在 Run Configuration 中选择它，或新建 Application 配置填写同样的主类、模块与环境变量。
+3. 在右上角运行 `CampusFlow Backend (local)`。控制台出现 `Started CampusEventApplication` 后，浏览器打开 <http://localhost:8080>。如果数据库是空库，默认 `APP_DEMO_PASSWORD` 为空时会生成随机演示口令并只打印在控制台一次；已有数据的库不会重置口令。
+4. **只改 Java / 配置 / `resources/static` 时**：重新点运行即可。**修改 `frontend/src` 后**：IDEA 运行的 Java 不会自动重新编译 Vue；需在终端执行 `cd frontend; npm install; npm run build`（或使用 IDE 的 npm 配置）重新生成 `backend/src/main/resources/static`，然后重新运行后端并刷新页面。当前初版未配置 Vue 热更新；后续若要前端改动即时生效，可单独运行 `npm run dev`（5173 端口，已配置 `/api` 代理）。
+5. 若 8080 被已有实例占用，先停止旧进程再运行；不要同时用两个服务绑定 8080。
+
+`DB_URL` 指向的 `3307` 是项目隔离的本地 MySQL 开发实例；如果你使用自己的 MySQL 服务（如 3306），把运行配置里的 `DB_URL` 改为对应的库地址、账号和密码即可。
+
+### 3. 演示口令与账号
+
+设置 `APP_DEMO_PASSWORD` 时，所有演示账号使用该口令。未设置时启动日志会生成并打印一次性随机口令（只打印一次，请即时保存）。仓库不含任何明文演示口令或哈希。
+
+| 角色 | 账号 | 校区 / 年级 |
+| --- | --- | --- |
+| 学生 | `student1` | 主校区 / 大二（兴趣：编程、人工智能、学术） |
+| 学生 | `student2` | 主校区 / 大二（兴趣：音乐、运动，夜间有空） |
+| 学生 | `student3` | 主校区 / 大一 |
+| 学生 | `student4` | 东校区 / 大二（可观察跨校区评分差异） |
+| 学生 | `student5` | 主校区 / 大三 |
+| 主办方 | `organizer_zhou` | 主校区 |
+| 主办方 | `organizer_lin` | 东校区 |
+| 校区管理员 | `admin_main` | 主校区 |
+| 校区管理员 | `admin_east` | 东校区 |
+
+登录页提供账号快速填入，口令由部署者掌握。所有数据均为虚构，不包含真实学生个人或教务数据。
+
+### 4. 体验路径建议
+
+1. 用 `student1` 登录「为你推荐」：查看 AI、编程类活动的 100 分及三项理由；`研究生科研经验分享` 分数高但因限大三、大四而显示“不符合报名条件”，点击报名会被后端拒绝。
+2. `student1` 报名 `算法竞赛校内选拔`（容量 1），再分别用 `student2`、`student3` 加入候补，能看到候补号 1、2。`student2` 再报名时间重叠的 `机器人创新沙龙`；`student1` 取消算法竞赛后，`student2` 变为“递补已跳过”，原因写明与哪场活动冲突，`student3` 递补成功。也可在「我的参与」查看原因。
+3. 用 `organizer_zhou` 查看活动流转、新建/编辑活动，打开 `AI 应用实践讲座` 的「名单与记录」查看参与者与操作日志。新建的活动先为草稿，提交后变待审核。
+4. 用 `admin_main` 审核 `创业项目路演`：可填写原因驳回，主办方修改重提后会保留审核轨迹；也可直接通过。驳回后的 `校外研学参访` 可在主办方处修改说明与时间重提。
+5. 用 `admin_main` 查看「数据统计」：取消、退出、跳过分列；只统计本校区已通过的活动，待审核不计入。
+
+## 配置项
+
+所有配置都有本地默认值，推荐用环境变量注入：
+
+| 环境变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `SERVER_PORT` | `8080` | 应用监听端口 |
+| `DB_URL` | `jdbc:mysql://127.0.0.1:3306/campus_event?...` | JDBC URL，含时区与字符集参数 |
+| `DB_USERNAME` / `DB_PASSWORD` | `root` / 空 | 数据库账号；生产使用最小权限业务账号 |
+| `DB_POOL_SIZE` | `5` | HikariCP 最大连接数，2 GB 主机勿盲目调大 |
+| `APP_SEED_ENABLED` | `true` | 是否允许空库首次写入演示数据；生产演示可保留，不需要时设 `false` |
+| `APP_DEMO_PASSWORD` | 空 | 首次写入演示账号的统一口令；空则生成随机口令并仅在日志出现一次；至少8字符 |
+| `SESSION_COOKIE_SECURE` | `false` | 生产 HTTPS 环境务必设为 `true` |
+
+JVM、会话超时、连接池超时等在 `backend/src/main/resources/application.yml`。生产上线步骤与 2 GB 建议见 [部署说明](#部署说明)。
+
+## 测试
+
+前置：创建 `campus_event_test` 测试库（上面脚本已建）。在 PowerShell 中：
+
+```powershell
+$env:JAVA_HOME = 'D:\Java\jdk_17'
+$env:TEST_DB_URL = 'jdbc:mysql://127.0.0.1:3306/campus_event_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&rewriteBatchedStatements=true'
+$env:TEST_DB_USERNAME = 'root'
+$env:TEST_DB_PASSWORD = '你的数据库密码'
+$env:TEST_LOCK_DELAY_MS = '45'
+
+cd backend
+.\mvnw.cmd test
+```
+
+本次交付前实际运行结果：**16 个测试全部通过，0 失败、0 错误**。测试直接走真实 HTTP、Cookie/CSRF、固定测试时钟、真实 MySQL；并发测试用独立登录会话和线程闸门同步发起请求，并在测试配置下于取得活动锁后注入短暂延迟，使竞争请求真正进入同一临界区。测试类会自动维护测试库夹具，**只可用于测试库**。
+
+| 测试类 | 数量 | 覆盖重点 |
+| --- | --- | --- |
+| `RecommendationCalculatorTest` | 5 | 67.50 示例、重叠/相邻空闲时段先合并、越界不重复计分、无标签/无命中、小数舍入。 |
+| `CampusEventIntegrationTest` | 11 | 认证与角色越权、审核与跨校区范围、驳回修改重提、审核轨迹保留、偏好与推荐/资格分离、半开时间区间、报名窗口关闭、候补跳过与递补事务、幂等、无人合格留空位、5 类真实并发场景。 |
+
+并发轮次：最后席位 50 轮；同人同活动 4 客户端并发重复提交 20 轮；同一学生并发报两场重叠活动（交换请求方向）25 轮；并发重复取消 20 轮；取消与新报名竞争 20 轮。详细记录见 [docs/TEST_REPORT.md](docs/TEST_REPORT.md)。
+
+另外使用一次性无头 Chrome 脚本做了界面走查：学生通过页面成功报名后按钮变为“取消报名”、名单抽屉可见 `student1`、操作日志展示“学生报名成功”、管理员待审核与统计页可渲染，390 px 手机宽度无横向溢出，全程无未捕获页面异常。该脚本不属于仓库测试套件，截图保留在 `docs/screenshots`。
+
+## API 概览
+
+所有业务接口在 `/api` 下，返回 JSON。除登录、获取 CSRF、健康检查外均需会话认证；`POST/PUT/DELETE` 需携带 `X-XSRF-TOKEN` 请求头。前端已通过 Axios 自动处理；手工调用时先 `GET /api/auth/csrf` 保存返回的 token 与 Cookie。错误统一为 `{ "code": "...", "message": "中文说明" }`，冲突业务错误使用 HTTP 409。
+
+| 方法 | 路径 | 角色 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/health` | 公开 | 应用与数据库健康检查 |
+| GET | `/api/auth/csrf` | 公开 | 获取 CSRF token（同时设置 XSRF Cookie） |
+| POST | `/api/auth/login` | 公开（需 CSRF） | `{username,password}`，成功后建立会话 |
+| POST | `/api/auth/logout` | 已登录 | 注销并使会话失效 |
+| GET | `/api/auth/me` | 已登录 | 当前用户、角色、校区、年级 |
+| GET | `/api/meta/reference` | 已登录 | 校区、标签、年级字典 |
+| GET | `/api/student/recommendations` | 学生 | 已通过且未开始的活动、分数、理由与动作状态 |
+| GET / PUT | `/api/student/preferences` | 学生 | 读取/整体替换兴趣标签和空闲时段 |
+| GET | `/api/student/participations` | 学生 | 我的全部参与记录、候补号、跳过原因 |
+| POST | `/api/student/activities/{id}/register` | 学生 | 报名（幂等返回 `ALREADY_REGISTERED`） |
+| DELETE | `/api/student/activities/{id}/registration` | 学生 | 取消已确认报名并同步递补 |
+| POST | `/api/student/activities/{id}/waitlist` | 学生 | 满额时加入候补 |
+| DELETE | `/api/student/activities/{id}/waitlist` | 学生 | 退出候补（不触发递补） |
+| GET / POST | `/api/organizer/activities` | 主办方 | 我的活动 / 新建草稿 |
+| GET / PUT | `/api/organizer/activities/{id}` | 主办方（本人） | 查看 / 修改草稿或已驳回活动 |
+| POST | `/api/organizer/activities/{id}/submit` | 主办方（本人） | 草稿/已驳回 → 待审核 |
+| GET | `/api/organizer/activities/{id}/participants` | 主办方（本人） | 名单、候补号、原因及操作日志 |
+| GET | `/api/admin/activities?status=` | 校区管理员 | 本校区活动，可按状态筛选 |
+| POST | `/api/admin/activities/{id}/approve` | 本校区管理员 | 通过并发布，记录审核轨迹 |
+| POST | `/api/admin/activities/{id}/reject` | 本校区管理员 | `{reason}` 必填，驳回并保留轨迹 |
+| GET | `/api/admin/statistics` | 校区管理员 | 本校区已通过活动的参与统计 |
+
+状态枚举：活动 `DRAFT / PENDING / APPROVED / REJECTED`；参与 `CONFIRMED / WAITLISTED / CANCELLED / WITHDRAWN / SKIPPED`。动作日志 `REGISTER / WAITLIST_JOIN / CANCEL / WAITLIST_WITHDRAW / PROMOTE / PROMOTE_SKIP`。
+
+## 关键设计与数据一致性
+
+详细规则在 [十天计划修订方案](多校区校园活动平台_十天开发计划修订与实施方案.docx) 及源码，实现要点：
+
+- **名额事实来源唯一**：`participation` 中 `status='CONFIRMED'` 的记录是唯一事实，容量比较、剩余名额、统计均实时计数；没有独立的可写“已占数”列。
+- **事务模板**：`EnrollmentService` 用 `TransactionTemplate` 设 `ISOLATION_READ_COMMITTED`，在 `@Transactional` 外统一对 `ConcurrencyFailureException` 整事务重试最多 3 次；所有状态变更、递补扫描、日志同一事务提交或回滚。
+- **锁顺序**：`SELECT id FROM activity WHERE id=? FOR UPDATE` 锁目标活动 → `SELECT ... FROM app_user WHERE id=? FOR UPDATE` 锁学生 → 同活动内复核；候补按 `queue_ticket ASC` 逐个锁学生。
+- **唯一约束**：`UK(activity_id, student_id)` 保证每生每活动一条当前记录；`queue_ticket` 由该活动历史最大值递增分配，退出/取消/跳过不回收、不重用，重新排队取新号。
+- **冲突规则**：`[start,end)` 左闭右开，只与其他 `CONFIRMED` 活动比较；`existing.start < new.end AND existing.end > new.start` 即冲突。
+- **CSRF**：`CookieCsrfTokenRepository` + `X-XSRF-TOKEN`；登录使用 `AuthenticationManager` + BCrypt，成功后轮换会话标识并保存 `SecurityContext`；无状态 API 也受角色 URL 边界保护，另在服务层校验对象归属/校区范围。
+- **安全基线**：只开放必要静态资源和 `/api`；`/api/**` 未匹配路径默认拒绝；MyBatis 未使用，所有 SQL 参数化；输入在服务层做存在性和业务范围校验；错误不回显堆栈；真实密钥仅环境变量。生产需再按部署说明启用 HTTPS Cookie。
+
+### 筛选条件与计划书的细微差异
+
+- **已通过活动在审核通过后全部业务字段锁定**：草稿/被驳回可编辑；待审核与已通过的后端拒绝修改。
+- **取消/退出/加入候补都在报名窗口内**：`now < reg_end_at`；重复取消已取消记录会幂等返回 `ALREADY_CANCELLED`，即便窗口已关闭也不会再触发递补。窗口关闭后新的取消请求返回 409 `WINDOW_CLOSED`。
+- **被跳过不自动复活**：窗口仍开放时，学生本人可重新报名/候补，重新入队取尾号。
+- **“有效报名总数 ÷ 总容量”汇总**：校区级使用率按容量加权，不平均活动百分比；仅统计本校区已通过活动。
+- **推荐只读当前学生档案**：学生只能改兴趣与空闲时段，年级/校区只由数据库档案决定，接口不接受前端传入身份或角色。
+- **报名截止后界面不再提供可写动作**：即使此前已确认或候补，推荐项也显示“报名已截止”，仅保留状态展示，不再显示可点击的取消/退出按钮；对应后端写入同样拒绝。
+
+## 部署说明
+
+初版提供 Nginx 与 systemd 配置样例（[deploy/nginx/campus-event.conf.example](deploy/nginx/campus-event.conf.example)、[deploy/systemd/campus-event.service.example](deploy/systemd/campus-event.service.example)），没有实际域名或云端凭据，因此样例中域名、路径与证书位置需替换。
+
+建议上线步骤：
+
+1. 在本地 `frontend` 执行 `npm ci` 与 `npm run build`，再在 `backend` 执行 `.\mvnw.cmd -DskipTests package`；产物为 `backend/target/campus-event-platform.jar`，已内嵌前端，不需要在服务器安装 Node/Maven 构建。
+2. 在 2 核 2 GB 服务器上先盘点 `free -m`、`df -h`、`ss -lntp` 与已有站点；为本项目创建独立数据库和最小权限账号，避免改动共享 MySQL 全局参数。
+3. 将 JAR 放到 `/opt/campus-event/app.jar`，以非 root 的 systemd 服务运行，环境文件 `/etc/campus-event/app.env` 仅服务账号可读。建议起始 JVM：`-Xms128m -Xmx384m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=96m -Duser.timezone=Asia/Shanghai`；JVM 之外还要给 MySQL、Nginx、OS 留内存，**不要只按 Xmx 判断内存使用**。
+4. 设置 `SESSION_COOKIE_SECURE=true`、强 `DB_PASSWORD` 与 `APP_DEMO_PASSWORD`；若指定已备案 `.top` 域名的子域名（如 `events.example.top`），先按云厂商要求核对备案接入和解析，再签发 HTTPS 证书。Nginx 80 强制跳转 443，反代到 `127.0.0.1:8080`。MySQL 3306 与应用 8080 不对公网开放。
+5. 外部网络（如手机流量）验证登录、HTTPS、刷新与核心流程。每次发版保留上一个 JAR 以便回滚；`mysqldump` 备份业务库并至少下载一份到本地；上线前使用虚构演示数据。
+6. 2 GB 机器的资源校准、停止加压实线、备份恢复与测试方法见计划书第五、六章。初版本项目实测环境为本机独立 MySQL 8.0.45，尚未替你在目标云服务器部署或验证公网域名。
+
+## 初版边界
+
+**已完成 P0**：三类角色完整界面与后端权限、活动全生命周期、可解释推荐、偏好设置、并发安全的报名/取消、候补队列、事务内复核递补、跳过原因、审计日志、名单、统计、统一可执行 JAR、自动建表与演示数据、自动化测试。
+
+**暂未实现或不在本初版范围**：
+
+- 无在线支付、签到、通知推送、统一身份认证、多场次/多轮会签、选座、导出、图表大屏；未引入 Redis、消息队列、微服务、容器编排。
+- 推荐权重固定为 50/20/30，未提供后台调权界面。
+- 后端选型为 **Spring Boot 3.5.16**，而非计划书的 4.x。原因是本机缓存、JDK 17 环境中已先验证 3.5.x 的 Spring Security/JDBC 兼容性，优先保证初版可构建可运行；升级到 4.x 需要单列任务回归，不影响当前业务流程与接口语义。
+- 未实现管理员修改用户/学生档案的后台界面：演示数据以初始化脚本写入，学生年级和校区为只读档案。无公开注册入口。
+- 纯单元测试只覆盖推荐计算核心；未做浏览器端自动化进入仓库测试套件（一次性 Chrome 走查见截图与报告）、未做 k6/JMeter 生产压测，不宣称具体并发容量上限。
+- 仅在当前开发机的独立 MySQL 8.0.45 + JDK 17 上实际启动、16 项测试通过及无头 Chrome 走查；目标云服务器（2 核 2 GB）、实际 `.top` 域名备案接入与 HTTPS 需要按部署说明实地核验。
+
+## 后续建议
+
+1. 先部署到目标服务器并按计划书 D8 做 2/5/10 会话小规模冒烟与整机内存实测，再决定答辩环境。
+2. 补充管理员用户管理、活动取消/改期等需要新状态机的功能前，先为它们写清规则与交集测试；不要在现有“通过后锁定”路径上直接加旁路。
+3. 把浏览器走查脚本整理进独立 e2e 目录；在真实域名后增加自动续期监控、备份定时任务与错误告警。
+4. 若后续确需升级 Spring Boot 4.x，另开分支升级依赖并跑完整 16 项测试与界面走查，不同时改业务规则。
+
+---
+
+项目选题与原十天计划书：多校区校园活动推荐与名额分配系统 · Web 开发课程期末项目（第七题）。所有演示数据均为虚构。

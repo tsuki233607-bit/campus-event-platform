@@ -1,0 +1,218 @@
+export type Role = 'STUDENT' | 'ORGANIZER' | 'CAMPUS_ADMIN'
+export type ActivityStatus = 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED'
+export type ParticipationStatus = 'CONFIRMED' | 'WAITLISTED' | 'CANCELLED' | 'WITHDRAWN' | 'SKIPPED'
+
+export interface AuthUser {
+  id: number
+  username: string
+  role: Role
+  campusId: number
+  campusName: string
+  grade?: number
+}
+
+export interface Campus {
+  id: number
+  code: string
+  name: string
+}
+
+export interface Tag {
+  id: number
+  name: string
+}
+
+export interface ReferenceData {
+  campuses: Campus[]
+  tags: Tag[]
+  grades: number[]
+}
+
+export interface AvailabilityInput {
+  startAt: string
+  endAt: string
+}
+
+export interface AvailabilitySlot extends AvailabilityInput {
+  id?: number
+}
+
+export interface PreferenceView {
+  interests: Tag[]
+  availabilities: AvailabilitySlot[]
+}
+
+export interface ReviewItem {
+  id: number
+  actorName: string
+  action: string
+  reason?: string
+  createdAt: string
+}
+
+export interface ActivityView {
+  id: number
+  organizerId: number
+  organizerName: string
+  campusId: number
+  campusName: string
+  title: string
+  description: string
+  startAt: string
+  endAt: string
+  regStartAt: string
+  regEndAt: string
+  capacity: number
+  gradeMin: number
+  gradeMax: number
+  status: ActivityStatus
+  rejectReason?: string
+  reviewedAt?: string
+  createdAt: string
+  tags: Tag[]
+  allowedCampuses: Campus[]
+  confirmedCount: number
+  waitlistedCount: number
+  remaining: number
+  reviews: ReviewItem[]
+}
+
+export interface ActivityRequest {
+  title: string
+  description: string
+  campusId: number
+  startAt: string
+  endAt: string
+  regStartAt: string
+  regEndAt: string
+  capacity: number
+  gradeMin: number
+  gradeMax: number
+  tagIds: number[]
+  allowedCampusIds: number[]
+}
+
+export interface RecommendationView {
+  id: number
+  title: string
+  description: string
+  campusId: number
+  campusName: string
+  organizerName: string
+  startAt: string
+  endAt: string
+  regStartAt: string
+  regEndAt: string
+  capacity: number
+  confirmedCount: number
+  waitlistedCount: number
+  remaining: number
+  tags: Tag[]
+  allowedCampuses: Campus[]
+  gradeMin: number
+  gradeMax: number
+  interestScore: number
+  campusScore: number
+  timeScore: number
+  totalScore: number
+  reason: string
+  scoreDetails: string[]
+  actionState: string
+  blockingReasons?: string[]
+  myStatus?: ParticipationStatus
+  myQueueTicket?: number
+  eligible: boolean
+  timeConflict: boolean
+  full: boolean
+  registrationOpen: boolean
+}
+
+export interface EnrollmentResult {
+  code: string
+  message: string
+  activityId: number
+  status: ParticipationStatus
+  queueTicket?: number
+  changedAt: string
+}
+
+export interface ParticipationView {
+  id: number
+  activityId: number
+  title: string
+  campusName: string
+  organizerName: string
+  startAt: string
+  endAt: string
+  regStartAt: string
+  regEndAt: string
+  capacity: number
+  status: ParticipationStatus
+  queueTicket?: number
+  updatedAt: string
+  latestReasonCode?: string
+  latestReasonDetail?: string
+  cancellable: boolean
+  withdrawable: boolean
+}
+
+export interface ParticipantView {
+  studentId: number
+  username: string
+  campusName: string
+  grade?: number
+  status: ParticipationStatus
+  queueTicket?: number
+  updatedAt: string
+  latestReasonCode?: string
+  latestReasonDetail?: string
+}
+
+export interface OperationLog {
+  id: number
+  requestId: string
+  activityId: number
+  operatorUserId: number
+  subjectStudentId: number
+  action: string
+  fromStatus?: string
+  toStatus: string
+  reasonCode?: string
+  detail?: string
+  createdAt: string
+}
+
+export interface ParticipantsView {
+  activity: ActivityView
+  participants: ParticipantView[]
+  logs: OperationLog[]
+}
+
+export interface ActivityStatRow {
+  activityId: number
+  title: string
+  startAt: string
+  capacity: number
+  confirmed: number
+  waitlisted: number
+  cancelled: number
+  withdrawn: number
+  skipped: number
+  remaining: number
+  usageRate: number
+}
+
+export interface CampusStatistics {
+  campusId: number
+  campusName: string
+  approvedActivityCount: number
+  pendingActivityCount: number
+  capacityTotal: number
+  confirmedTotal: number
+  waitlistedTotal: number
+  cancelledTotal: number
+  withdrawnTotal: number
+  skippedTotal: number
+  usageRate: number
+  activities: ActivityStatRow[]
+}

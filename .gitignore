@@ -1,0 +1,16 @@
+# build outputs and local runtime
+backend/target/
+/target/
+frontend/node_modules/
+.runtime/
+.env
+*.log
+*.pid
+__pycache__/
+
+# IDE and OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

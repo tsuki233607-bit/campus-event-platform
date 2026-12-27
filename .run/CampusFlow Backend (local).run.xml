@@ -1,0 +1,16 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="CampusFlow Backend (local)" type="Application" factoryName="Application">
+    <option name="ALTERNATIVE_JRE_PATH" value="D:\Java\jdk_17" />
+    <option name="ALTERNATIVE_JRE_PATH_ENABLED" value="true" />
+    <option name="MAIN_CLASS_NAME" value="com.campus.event.CampusEventApplication" />
+    <module name="campus-event-platform" />
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/backend" />
+    <envs>
+      <env name="DB_URL" value="jdbc:mysql://127.0.0.1:3307/campus_event?useUnicode=true&amp;characterEncoding=utf8&amp;serverTimezone=Asia/Shanghai&amp;allowPublicKeyRetrieval=true&amp;useSSL=false&amp;rewriteBatchedStatements=true" />
+    </envs>
+    <option name="VM_PARAMETERS" value="-Xms128m -Xmx384m -Duser.timezone=Asia/Shanghai -Dfile.encoding=UTF-8" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>
