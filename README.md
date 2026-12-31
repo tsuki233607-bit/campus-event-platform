@@ -2,7 +2,7 @@
 
 Web 开发课程期末项目（第七题）初版实现。面向多校区讲座、竞赛和社团活动，已完成活动发布与审核、可解释推荐、报名与取消、候补与复核递补、主办方名单及校区统计的完整 P0 闭环。
 
-> 当前版本：`v0.1.0`，初版可运行实现。后端采用 Spring Boot 3.5.16（与计划书的 4.x 选型有差异，见文末“初版边界”）。界面为无构建主题插件的 Vue 3 单页应用，前后端同源部署在一个可执行 JAR 中。
+> 当前版本：`v0.1.0`，初版可运行实现。后端采用 Spring Boot 3.5.16（与计划书的 4.x 选型有差异，见文末“初版边界”）。界面为无构建主题插件的 Vue 3 单页应用；前端构建产物随 WAR 发布，课程部署时由外部 Tomcat 10.1 同源提供页面和接口。
 
 ![学生推荐页](docs/screenshots/02-student-recommend.png)
 
@@ -37,9 +37,9 @@ Web 开发课程期末项目（第七题）初版实现。面向多校区讲座�
 | 前端 | Vue 3.5.48、TypeScript、Vite 6.4.6、Vue Router 4.6.5（hash 路由）、Element Plus 2.14.10、Axios、dayjs |
 | 后端 | Java 17、Spring Boot 3.5.16、Spring Security 6（标准会话 + CSRF）、Spring MVC、Spring JDBC、Bean Validation |
 | 数据库 | MySQL 8.0，InnoDB，`utf8mb4`；真实 MySQL 做测试，不用 H2 替代 |
-| 打包与交付 | Maven Wrapper；前端产物写入后端静态资源目录；一个可执行 JAR；Nginx 反代样例和 systemd 样例 |
+| 打包与交付 | Maven Wrapper；前端产物写入后端静态资源目录；打成 WAR 并部署到外部 Tomcat 10.1；Nginx 反代样例和 Tomcat systemd 样例 |
 
-请求链路：浏览器 → 同源 `/api`（开发时 Vite 代理）→ Spring Security/CSRF → Controller → Service/Transactions → MySQL。生产环境由 Nginx 终止 TLS 后反代到 `127.0.0.1:8080`，JAR 内部直接提供前端资源。
+请求链路：浏览器 → 同源 `/api`（开发时 Vite 代理）→ Spring Security/CSRF → Controller → Service/Transactions → MySQL。生产环境由外部 Tomcat（默认 `8080`，可置于 Nginx/TLS 之后）提供前端资源和接口。
 
 ## 目录
 
@@ -50,16 +50,16 @@ campus-event-platform/
 │  ├─ src/main/java/com/campus/event/            # 主程序、安全、接口、服务、仓储
 │  ├─ src/main/resources/application.yml         # 默认配置（均为环境变量可覆盖）
 │  ├─ src/main/resources/db/schema.sql           # 11张业务表，幂等建表
-│  ├─ src/main/resources/static/                 # Vite 构建产物（被 JAR 内嵌）
+│  ├─ src/main/resources/static/                 # Vite 构建产物（会被打进 WAR）
 │  └─ src/test/                                  # 纯单元测试 + 真实 HTTP/MySQL 集成测试
 ├─ frontend/
 │  ├─ src/views/                                 # 登录与三角色页面
 │  ├─ src/components/AppShell.vue                # 顶栏、角色导航、退出
 │  ├─ src/api/http.ts、src/auth.ts               # CSRF、会话、前端状态
 │  └─ package.json、package-lock.json、vite.config.ts
-├─ deploy/                                       # Nginx / systemd 配置样例
+├─ deploy/                                       # Nginx、Tomcat 的 systemd 配置样例
 ├─ scripts/create-databases.sql                  # 开发库、测试库建库脚本
-├─ docs/                                         # 截图、测试报告
+├─ docs/                                         # 截图、测试报告、Tomcat/WAR 部署说明
 ├─ 多校区校园活动平台_十天开发计划修订与实施方案.docx
 └─ README.md
 ```
@@ -130,10 +130,10 @@ cd backend
 
 ```powershell
 .\mvnw.cmd -DskipTests package
-java -jar target\campus-event-platform.jar
+java -jar target\campus-event-platform.war
 ```
 
-仓库中已有包含前端构建产物的可执行包位置：`backend/target/campus-event-platform.jar`（构建产物默认不入 Git）。启动后访问 <http://localhost:8080>。健康检查：<http://localhost:8080/api/health>。
+课程部署需要的 WAR 产物为 `backend/target/campus-event-platform.war`，已包含前端构建产物（构建产物默认不入 Git）。WAR 也可以直接 `java -jar` 在本机运行；启动后访问 <http://localhost:8080>，健康检查：<http://localhost:8080/api/health>。部署到外部 Tomcat 时，以 `ROOT.war` 名称放入 `webapps`，访问地址为 <http://localhost:8080/>。完整步骤见 [Tomcat 10.1 + WAR 部署说明](docs/DEPLOYMENT.md)。
 
 若数据库为空，启动时自动写入 2 个校区、5 名学生、2 名主办方、2 名管理员、8 个兴趣标签及 9 场虚构活动。**只有校区表为空时才写入，不会覆盖已有业务数据。**
 
@@ -196,7 +196,7 @@ java -jar target\campus-event-platform.jar
 | `APP_DEMO_PASSWORD` | 空 | 首次写入演示账号的统一口令；空则生成随机口令并仅在日志出现一次；至少8字符 |
 | `SESSION_COOKIE_SECURE` | `false` | 生产 HTTPS 环境务必设为 `true` |
 
-JVM、会话超时、连接池超时等在 `backend/src/main/resources/application.yml`。生产上线步骤与 2 GB 建议见 [部署说明](#部署说明)。
+JVM、会话超时、连接池超时等在 `backend/src/main/resources/application.yml`。生产上线步骤与 2 GB 建议见 [部署说明](#部署说明)及 [Tomcat 10.1 + WAR 部署说明](docs/DEPLOYMENT.md)。
 
 ## 测试
 
@@ -277,20 +277,21 @@ cd backend
 
 ## 部署说明
 
-初版提供 Nginx 与 systemd 配置样例（[deploy/nginx/campus-event.conf.example](deploy/nginx/campus-event.conf.example)、[deploy/systemd/campus-event.service.example](deploy/systemd/campus-event.service.example)），没有实际域名或云端凭据，因此样例中域名、路径与证书位置需替换。
+课程要求采用**外部 Tomcat + WAR**，完整命令见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。项目提供 [Tomcat systemd 样例](deploy/systemd/tomcat.service.example)、[HTTPS Nginx 反代样例](deploy/nginx/campus-event.conf.example) 和 [无域名 HTTP 反代样例](deploy/nginx/campus-event-http-ip.conf.example)；样例中的域名、证书路径需按实际环境替换。
 
-建议上线步骤：
+上线要点：
 
-1. 在本地 `frontend` 执行 `npm ci` 与 `npm run build`，再在 `backend` 执行 `.\mvnw.cmd -DskipTests package`；产物为 `backend/target/campus-event-platform.jar`，已内嵌前端，不需要在服务器安装 Node/Maven 构建。
-2. 在 2 核 2 GB 服务器上先盘点 `free -m`、`df -h`、`ss -lntp` 与已有站点；为本项目创建独立数据库和最小权限账号，避免改动共享 MySQL 全局参数。
-3. 将 JAR 放到 `/opt/campus-event/app.jar`，以非 root 的 systemd 服务运行，环境文件 `/etc/campus-event/app.env` 仅服务账号可读。建议起始 JVM：`-Xms128m -Xmx384m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=96m -Duser.timezone=Asia/Shanghai`；JVM 之外还要给 MySQL、Nginx、OS 留内存，**不要只按 Xmx 判断内存使用**。
-4. 设置 `SESSION_COOKIE_SECURE=true`、强 `DB_PASSWORD` 与 `APP_DEMO_PASSWORD`；若指定已备案 `.top` 域名的子域名（如 `events.example.top`），先按云厂商要求核对备案接入和解析，再签发 HTTPS 证书。Nginx 80 强制跳转 443，反代到 `127.0.0.1:8080`。MySQL 3306 与应用 8080 不对公网开放。
-5. 外部网络（如手机流量）验证登录、HTTPS、刷新与核心流程。每次发版保留上一个 JAR 以便回滚；`mysqldump` 备份业务库并至少下载一份到本地；上线前使用虚构演示数据。
-6. 2 GB 机器的资源校准、停止加压实线、备份恢复与测试方法见计划书第五、六章。初版本项目实测环境为本机独立 MySQL 8.0.45，尚未替你在目标云服务器部署或验证公网域名。
+1. 本地执行 `npm ci`、`npm run build`，再在 `backend` 执行 `.\mvnw.cmd -DskipTests package`，产物为 `backend/target/campus-event-platform.war`。服务器不需要安装 Node.js 或 Maven。
+2. Ubuntu 22.04 自带源里的旧版 Tomcat 9 基于 `javax.*`，与本项目的 Spring Boot 3 / `jakarta.*` 不兼容。应安装 Apache 官方 **Tomcat 10.1.x**（已在 10.1.63 验证），以专用 `tomcat` 用户运行。
+3. WAR 必须以 `ROOT.war` 部署到 `/opt/tomcat/webapps`，由 Tomcat 提供根上下文；浏览器里的 `/api`、`/assets` 和 `/favicon.svg` 都依赖根路径。
+4. 在 `/etc/campus-event/app.env` 配置数据库连接、首次演示口令和 `SESSION_COOKIE_SECURE`；该文件权限设为 `640 root:tomcat`。JVM 建议 `-Xms128m -Xmx384m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=96m -Duser.timezone=Asia/Shanghai`。
+5. 课程临时演示可让 Tomcat 直接监听公网 `8080`（`SESSION_COOKIE_SECURE=false`）；没有域名时，也可让 Tomcat 仅监听 `127.0.0.1:8080`，由 Nginx 的 80 端口提供临时 HTTP 访问。正式公网访问应由 Nginx 终止 TLS 并反代，同时设 `SESSION_COOKIE_SECURE=true`。MySQL 3306 始终不对公网开放。
+6. 每次发版保留上一个 WAR 以便回滚；`mysqldump` 备份业务库并至少下载一份到本地；上线前使用虚构演示数据。
+7. 2 GB 机器的资源校准、停止加压实线、备份恢复与测试方法见计划书第五、六章。项目已在开发机和一台 Ubuntu 22.04 云服务器（Tomcat 10.1.63 + MySQL 8.0.46）上完成 WAR 部署与公网 HTTP 登录验证；域名 HTTPS、ICP 备案和正式容量测试仍需按实际情况完成。
 
 ## 初版边界
 
-**已完成 P0**：三类角色完整界面与后端权限、活动全生命周期、可解释推荐、偏好设置、并发安全的报名/取消、候补队列、事务内复核递补、跳过原因、审计日志、名单、统计、统一可执行 JAR、自动建表与演示数据、自动化测试。
+**已完成 P0**：三类角色完整界面与后端权限、活动全生命周期、可解释推荐、偏好设置、并发安全的报名/取消、候补队列、事务内复核递补、跳过原因、审计日志、名单、统计、WAR 交付与外部 Tomcat 10.1 部署、自动建表与演示数据、自动化测试。
 
 **暂未实现或不在本初版范围**：
 
@@ -299,7 +300,7 @@ cd backend
 - 后端选型为 **Spring Boot 3.5.16**，而非计划书的 4.x。原因是本机缓存、JDK 17 环境中已先验证 3.5.x 的 Spring Security/JDBC 兼容性，优先保证初版可构建可运行；升级到 4.x 需要单列任务回归，不影响当前业务流程与接口语义。
 - 未实现管理员修改用户/学生档案的后台界面：演示数据以初始化脚本写入，学生年级和校区为只读档案。无公开注册入口。
 - 纯单元测试只覆盖推荐计算核心；未做浏览器端自动化进入仓库测试套件（一次性 Chrome 走查见截图与报告）、未做 k6/JMeter 生产压测，不宣称具体并发容量上限。
-- 仅在当前开发机的独立 MySQL 8.0.45 + JDK 17 上实际启动、16 项测试通过及无头 Chrome 走查；目标云服务器（2 核 2 GB）、实际 `.top` 域名备案接入与 HTTPS 需要按部署说明实地核验。
+- 已在开发机（独立 MySQL 8.0.45 + JDK 17）上完成 16 项测试和无头 Chrome 走查，并在 Ubuntu 22.04 云服务器上完成外部 Tomcat 10.1.63 + MySQL 8.0.46 的 WAR 部署、健康检查、公网登录与受保护接口验证；实际 `.top` 域名备案接入、HTTPS 和正式压力测试尚未完成。
 
 ## 后续建议
 

@@ -4,6 +4,7 @@
     <option name="ALTERNATIVE_JRE_PATH_ENABLED" value="true" />
     <option name="MAIN_CLASS_NAME" value="com.campus.event.CampusEventApplication" />
     <module name="campus-event-platform" />
+    <option name="INCLUDE_PROVIDED_SCOPE" value="true" />
     <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/backend" />
     <envs>
       <env name="DB_URL" value="jdbc:mysql://127.0.0.1:3307/campus_event?useUnicode=true&amp;characterEncoding=utf8&amp;serverTimezone=Asia/Shanghai&amp;allowPublicKeyRetrieval=true&amp;useSSL=false&amp;rewriteBatchedStatements=true" />
