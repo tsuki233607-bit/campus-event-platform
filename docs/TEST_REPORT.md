@@ -1,6 +1,6 @@
 # 初版自动化测试与界面走查报告
 
-- 执行日期：2026-12-27（Asia/Shanghai）
+- 执行日期：2026-12-31（Asia/Shanghai，账号与用户管理功能完成后重跑）
 - 版本：v0.1.0 初版
 - 后端：Spring Boot 3.5.16，JDK 17.0.12（Oracle JDK）
 - 数据库：真实 MySQL 8.0.45，InnoDB，独立测试库 `campus_event_test`
@@ -16,13 +16,13 @@ cd backend
 .\mvnw.cmd test
 ```
 
-最终结果：**Tests run: 16, Failures: 0, Errors: 0, Skipped: 0；BUILD SUCCESS。**
+最终结果：**Tests run: 18, Failures: 0, Errors: 0, Skipped: 0；BUILD SUCCESS。**
 
 | 测试类 | 用例数 | 失败 | 错误 | 耗时（Surefire 口径） |
 | --- | ---: | ---: | ---: | ---: |
-| `RecommendationCalculatorTest` | 5 | 0 | 0 | 0.005 s |
-| `CampusEventIntegrationTest` | 11 | 0 | 0 | 32.022 s |
-| 合计 | 16 | 0 | 0 | — |
+| `RecommendationCalculatorTest` | 5 | 0 | 0 | 0.006 s |
+| `CampusEventIntegrationTest` | 13 | 0 | 0 | 34.22 s |
+| 合计 | 18 | 0 | 0 | — |
 
 ## 2. 单元测试：可解释评分规则
 
@@ -52,6 +52,8 @@ cd backend
 | `recommendationIsExplainableAndKeepsEligibilitySeparate` | 推荐示例 67.5 通过 HTTP 返回；年级不符活动仍以 67.5 分参与排序但标 `INELIGIBLE`，报名 409 `GRADE_MISMATCH`；跨校区不得报仅主校区活动；修改偏好后分数从 67.5 变 20、理由随变化；无空闲仍可报名；非法时段/不存在标签被拒 | 通过 |
 | `registrationRulesWaitlistSkipPromotionAndIdempotency` | 容量 1 主剧情：甲确认、乙候补号 1、丙候补号 2；乙可同时报冲突活动；甲取消后乙 `SKIPPED/TIME_CONFLICT` 且日志写明冲突活动，丙 `PROMOTE` 且保留候补号 2；重复报名/重复取消/重复退出幂等；跳过者不自动恢复，冲突解除后重新入队号 3；无人合格时空位保留不递补已退出的学生 | 通过 |
 | `timeIntervalsAreHalfOpenAndRegistrationWindowClosesAllWrites` | 12:00–13:00 与 13:00–14:00 可同时报名；重叠 30 分钟被 409 `TIME_CONFLICT` 拒绝并指出冲突活动；报名截止后新报名与取消均 409 `WINDOW_CLOSED`，原确认记录保持不变 | 通过 |
+| `campusAdminManagesOnlyOwnCampusAccounts` | 学生/主办方无权访问用户管理；主校区管理员只看到本校区学生和主办方（不含管理员）；按角色、关键词、启用状态筛选；跨校区修改与管理员账号管理被 403 拒绝；新建学生/主办方时校验账号唯一性（大小写不敏感）、口令长度、学生年级、主办方年级和禁止创建管理员；改名、改年级后新账号名可登录、旧账号名失效；响应不暴露口令哈希。 | 通过 |
+| `passwordResetDisableAndSelfServiceChangeInvalidateSessions` | 自助改密校验当前口令、新口令长度和“新旧不同”；改密成功后当前会话保留、另一会话 401、旧口令不能登录；管理员重置口令后该账号已有会话 401、旧口令失效、新口令可登录；停用后已有会话 401、登录返回 403 `ACCOUNT_DISABLED`，可按启用状态筛选；重新启用后可再次登录。 | 通过 |
 
 ### 3.2 真实并发
 
@@ -69,7 +71,7 @@ cd backend
 
 ## 4. 前端类型检查与生产构建
 
-`frontend` 执行 `npm run build`，即 `vue-tsc --noEmit && vite build`：类型检查与生产构建均成功，生成的后端静态资源（含 hash 文件名）已重新打入可执行 JAR（31,145,258 字节，2026-12-27 最终打包）。Vite 提示主供应商包超过 500 kB，这是体积优化提示，不是构建错误；当前功能验证不受影响，后续可按路由拆分 Element Plus。
+`frontend` 执行 `npm run build`，即 `vue-tsc --noEmit && vite build`：类型检查与生产构建均成功（2026-12-31），生成的后端静态资源（含 hash 文件名）包含新增的 `AdminUsersView` 路由分块。`backend` 重新打包 WAR 成功（`backend/target/campus-event-platform.war`，约 31.6 MB）。Vite 提示主供应商包超过 500 kB，这是体积优化提示，不是构建错误；当前功能验证不受影响，后续可按路由拆分 Element Plus。
 
 ## 5. 一次性无头 Chrome 界面走查
 
@@ -92,9 +94,24 @@ cd backend
 
 截图源文件在仓库 `docs/screenshots/`：登录、推荐、展开理由、参与记录、偏好、主办方活动、编辑页、名单、审计日志、审核页、统计页、手机推荐。
 
+### 5.1 账号与用户管理页面的无头 Chrome 复查（2026-12-31）
+
+使用打包后的 `campus-event-platform.war` 在本机 `http://127.0.0.1:8080` 运行（数据库为本地测试库 `campus_event_test`），用 Chrome 无头模式通过临时安装的 Playwright Core 驱动检查：
+
+| 走查步骤 | 实际观察 |
+| --- | --- |
+| `admin_main` 登录并打开「用户管理」 | 进入 `/#/admin/users`，列表渲染本校区 5 个可管理账号（4 名学生 + 1 名主办方），管理员账号不出现 |
+| 新建账号对话框 | 填写学生账号 `ui_student_643880`、口令并选择年级后提交成功，列表刷新后出现该账号 |
+| 点击右上角「修改密码」 | 弹出修改登录密码对话框，当前密码、新密码、确认新密码三个输入框正常渲染 |
+| 390×844 视口 | 用户管理页 `document.documentElement.scrollWidth - window.innerWidth = 0`，无横向溢出 |
+| 页面错误 | 仅初始未登录访问 `/api/auth/me` 的预期 401；无未捕获页面异常 |
+
+新增截图：`docs/screenshots/15-admin-users.png`（用户管理列表）、`16-admin-users-created.png`（新建账号后）、`17-change-password.png`（自助改密对话框）、`18-admin-users-mobile.png`（手机宽度）。
+
 ## 6. 复现说明
 
 - 需要真实 MySQL 测试库，账号需要有建表和测试表增删权限。
 - 测试会清空 `campus_event_test` 中由应用建的全部业务表，不应指向开发库以外的任何库。
 - 若所在运行环境阻止 JVM 自附加进程，Mockito 仅用于 Spring Boot 测试监听器的清理钩子；本仓库测试本身不使用 mock 替代数据库。在受控桌面/CI 中运行即可；本机执行时使用了允许本机子进程的模式。
+- 本次在受限运行环境中通过 `-DargLine="-XX:+EnableDynamicAgentLoading -Djdk.attach.allowAttachSelf=true"` 启动 Surefire；普通桌面环境可按 README 的原命令运行。
 - 截图是固定演示数据在本次运行状态快照，非静态占位图；重新运行演示数据后日期会相对当前日期生成。

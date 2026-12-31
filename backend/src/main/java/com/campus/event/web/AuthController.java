@@ -6,6 +6,7 @@ import com.campus.event.dto.Requests;
 import com.campus.event.dto.Views;
 import com.campus.event.repository.UserRepository;
 import com.campus.event.security.UserPrincipal;
+import com.campus.event.service.UserAccountService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -20,6 +21,7 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
@@ -41,15 +43,21 @@ public class AuthController {
     private final SecurityContextRepository securityContextRepository;
     private final CsrfTokenRepository csrfTokenRepository;
     private final UserRepository userRepository;
+    private final SessionAuthenticationStrategy sessionAuthenticationStrategy;
+    private final UserAccountService userAccountService;
 
     public AuthController(AuthenticationManager authenticationManager,
                           SecurityContextRepository securityContextRepository,
                           CsrfTokenRepository csrfTokenRepository,
-                          UserRepository userRepository) {
+                          UserRepository userRepository,
+                          SessionAuthenticationStrategy sessionAuthenticationStrategy,
+                          UserAccountService userAccountService) {
         this.authenticationManager = authenticationManager;
         this.securityContextRepository = securityContextRepository;
         this.csrfTokenRepository = csrfTokenRepository;
         this.userRepository = userRepository;
+        this.sessionAuthenticationStrategy = sessionAuthenticationStrategy;
+        this.userAccountService = userAccountService;
     }
 
     @GetMapping("/csrf")
@@ -81,10 +89,10 @@ public class AuthController {
         if (!principal.isEnabled()) {
             throw ApiException.forbidden("ACCOUNT_DISABLED", "账号已停用，请联系管理员");
         }
-        HttpSession existing = httpRequest.getSession(false);
-        if (existing != null) {
-            httpRequest.changeSessionId();
-        }
+        // Create/rotate the session first, register it in the session registry, then
+        // persist the authentication so an administrator can expire it later.
+        httpRequest.getSession(true);
+        sessionAuthenticationStrategy.onAuthentication(authentication, httpRequest, response);
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(authentication);
         SecurityContextHolder.setContext(context);
@@ -103,6 +111,15 @@ public class AuthController {
     public Views.AuthView me(@AuthenticationPrincipal UserPrincipal principal) {
         return toView(userRepository.findById(principal.getId())
                 .orElseThrow(() -> ApiException.unauthorized("UNAUTHORIZED", "用户不存在")));
+    }
+
+    @PostMapping("/change-password")
+    public ResponseEntity<Map<String, String>> changePassword(@AuthenticationPrincipal UserPrincipal principal,
+                                                              @RequestBody Requests.ChangePasswordRequest request,
+                                                              HttpServletRequest httpRequest) {
+        HttpSession session = httpRequest.getSession(false);
+        userAccountService.changeOwnPassword(principal, request, session == null ? null : session.getId());
+        return ResponseEntity.ok(Map.of("message", "口令已修改"));
     }
 
     private static Views.AuthView toView(AppUser user) {

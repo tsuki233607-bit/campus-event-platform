@@ -19,6 +19,18 @@ public final class Views {
     public record AuthView(long id, String username, Role role, long campusId, String campusName, Integer grade) {
     }
 
+    public record ManagedUserView(
+            long id,
+            String username,
+            Role role,
+            long campusId,
+            String campusName,
+            Integer grade,
+            boolean enabled,
+            LocalDateTime createdAt
+    ) {
+    }
+
     public record AvailabilityInput(LocalDateTime startAt, LocalDateTime endAt) {
     }
 

@@ -13,4 +13,16 @@ public final class Requests {
             @NotBlank(message = "请输入密码") @Size(max = 100, message = "密码过长") String password
     ) {
     }
+
+    public record CreateUserRequest(String username, String password, String role, Integer grade) {
+    }
+
+    public record UpdateUserRequest(String username, Integer grade, Boolean enabled) {
+    }
+
+    public record ResetPasswordRequest(String password) {
+    }
+
+    public record ChangePasswordRequest(String currentPassword, String newPassword) {
+    }
 }

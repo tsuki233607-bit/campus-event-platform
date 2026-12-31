@@ -37,6 +37,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -637,6 +638,177 @@ class CampusEventIntegrationTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Account administration and self-service password management
+    // ------------------------------------------------------------------
+
+    @Test
+    void campusAdminManagesOnlyOwnCampusAccounts() {
+        ApiSession admin = api().loggedIn("admin_main", PASSWORD);
+        ApiSession eastAdmin = api().loggedIn("admin_east", PASSWORD);
+        ApiSession student = api().loggedIn("student1", PASSWORD);
+        ApiSession organizer = api().loggedIn("organizer_zhou", PASSWORD);
+
+        // Only campus administrators can reach the account endpoints.
+        assertEquals(403, student.get("/api/admin/users").status());
+        assertEquals(403, organizer.get("/api/admin/users").status());
+
+        ApiResponse mainList = admin.get("/api/admin/users");
+        assertEquals(200, mainList.status(), mainList.body().toString());
+        assertEquals(5, mainList.body().size(), "主校区应有4名学生和1名主办方，管理员账号不列入");
+        for (JsonNode user : mainList.body()) {
+            assertNotEquals("CAMPUS_ADMIN", user.path("role").asText());
+            assertNotEquals("student4", user.path("username").asText());
+            assertNotEquals("organizer_lin", user.path("username").asText());
+            assertFalse(user.has("passwordHash"));
+        }
+        assertEquals(4, admin.get("/api/admin/users?role=STUDENT").body().size());
+        assertEquals(1, admin.get("/api/admin/users?role=ORGANIZER").body().size());
+        assertEquals(1, admin.get("/api/admin/users?keyword=student1").body().size());
+        assertEquals(0, admin.get("/api/admin/users?enabled=false").body().size());
+        assertEquals(400, admin.get("/api/admin/users?role=CAMPUS_ADMIN").status());
+        assertEquals(400, admin.get("/api/admin/users?role=NOT_A_ROLE").status());
+
+        // Campus isolation: East admin only sees East accounts and cannot edit Main's.
+        JsonNode eastList = eastAdmin.get("/api/admin/users").body();
+        assertEquals(2, eastList.size(), "东校区应有 student4 与 organizer_lin");
+        Map<String, Object> mainUpdate = new LinkedHashMap<>();
+        mainUpdate.put("username", "student1");
+        mainUpdate.put("grade", 3);
+        mainUpdate.put("enabled", true);
+        ApiResponse crossCampus = eastAdmin.put("/api/admin/users/" + STUDENT1, mainUpdate);
+        assertEquals(403, crossCampus.status());
+        assertEquals("CROSS_CAMPUS_USER", crossCampus.code());
+
+        // Create a student account and log in with it.
+        Map<String, Object> create = new LinkedHashMap<>();
+        create.put("username", "new_student");
+        create.put("password", "NewPass@12345");
+        create.put("role", "STUDENT");
+        create.put("grade", 2);
+        ApiResponse created = admin.post("/api/admin/users", create);
+        assertEquals(201, created.status(), created.body().toString());
+        long newStudentId = created.body().path("id").asLong();
+        assertEquals("STUDENT", created.body().path("role").asText());
+        assertEquals("主校区", created.body().path("campusName").asText());
+        assertFalse(created.body().has("passwordHash"));
+        ApiSession newStudent = api().loggedIn("new_student", "NewPass@12345");
+        JsonNode me = newStudent.get("/api/auth/me").body();
+        assertEquals("new_student", me.path("username").asText());
+        assertEquals("STUDENT", me.path("role").asText());
+        assertEquals(2, me.path("grade").asInt());
+
+        // Duplicate names (case-insensitive), weak passwords and invalid role/grade combinations are rejected.
+        create.put("username", "NEW_STUDENT");
+        ApiResponse duplicate = admin.post("/api/admin/users", create);
+        assertEquals(409, duplicate.status());
+        assertEquals("USERNAME_TAKEN", duplicate.code());
+        create.put("username", "weak_student");
+        create.put("password", "short");
+        assertEquals(400, admin.post("/api/admin/users", create).status());
+        create.put("username", "no_grade_student");
+        create.put("password", "NewPass@12345");
+        create.remove("grade");
+        assertEquals(400, admin.post("/api/admin/users", create).status());
+        create.put("role", "CAMPUS_ADMIN");
+        create.put("username", "new_admin");
+        assertEquals(403, admin.post("/api/admin/users", create).status());
+        create.put("role", "ORGANIZER");
+        create.put("username", "organizer_with_grade");
+        create.put("grade", 2);
+        assertEquals(400, admin.post("/api/admin/users", create).status());
+        create.remove("grade");
+        create.put("username", "new_organizer");
+        ApiResponse organizerCreated = admin.post("/api/admin/users", create);
+        assertEquals(201, organizerCreated.status(), organizerCreated.body().toString());
+        assertEquals("ORGANIZER", organizerCreated.body().path("role").asText());
+        assertTrue(organizerCreated.body().path("grade").isMissingNode()
+                || organizerCreated.body().path("grade").isNull());
+        assertEquals(200, api().loggedIn("new_organizer", "NewPass@12345").get("/api/auth/me").status());
+
+        // Edit login name and grade; the new name works and the old one no longer does.
+        Map<String, Object> rename = new LinkedHashMap<>();
+        rename.put("username", "renamed_student");
+        rename.put("grade", 3);
+        rename.put("enabled", true);
+        ApiResponse updated = admin.put("/api/admin/users/" + newStudentId, rename);
+        assertEquals(200, updated.status(), updated.body().toString());
+        assertEquals("renamed_student", updated.body().path("username").asText());
+        assertEquals(3, updated.body().path("grade").asInt());
+        assertEquals(401, api().login("new_student", "NewPass@12345").status());
+        ApiSession renamed = api().loggedIn("renamed_student", "NewPass@12345");
+        assertEquals(3, renamed.get("/api/auth/me").body().path("grade").asInt());
+        rename.put("username", "student1");
+        ApiResponse duplicateRename = admin.put("/api/admin/users/" + newStudentId, rename);
+        assertEquals(409, duplicateRename.status());
+        assertEquals("USERNAME_TAKEN", duplicateRename.code());
+
+        // Administrator accounts are not editable through user management.
+        rename.put("username", "admin_main");
+        rename.put("grade", null);
+        ApiResponse editAdmin = admin.put("/api/admin/users/" + ADMIN_MAIN, rename);
+        assertEquals(403, editAdmin.status());
+        assertEquals("USER_NOT_MANAGEABLE", editAdmin.code());
+        assertEquals(403, admin.post("/api/admin/users/" + ADMIN_MAIN + "/reset-password",
+                Map.of("password", "Reset@12345")).status());
+    }
+
+    @Test
+    void passwordResetDisableAndSelfServiceChangeInvalidateSessions() {
+        ApiSession admin = api().loggedIn("admin_main", PASSWORD);
+        ApiSession student = api().loggedIn("student1", PASSWORD);
+        ApiSession otherSession = api().loggedIn("student1", PASSWORD);
+
+        Map<String, Object> change = new LinkedHashMap<>();
+        change.put("currentPassword", "not-the-password");
+        change.put("newPassword", "Changed@12345");
+        ApiResponse wrongCurrent = student.post("/api/auth/change-password", change);
+        assertEquals(400, wrongCurrent.status());
+        assertEquals("CURRENT_PASSWORD_WRONG", wrongCurrent.code());
+        change.put("currentPassword", PASSWORD);
+        change.put("newPassword", "short");
+        assertEquals(400, student.post("/api/auth/change-password", change).status());
+        change.put("newPassword", PASSWORD);
+        ApiResponse unchanged = student.post("/api/auth/change-password", change);
+        assertEquals(400, unchanged.status());
+        assertEquals("PASSWORD_UNCHANGED", unchanged.code());
+
+        change.put("newPassword", "Changed@12345");
+        ApiResponse changed = student.post("/api/auth/change-password", change);
+        assertEquals(200, changed.status(), changed.body().toString());
+        assertEquals(200, student.get("/api/student/participations").status(), "当前会话应保持登录");
+        assertEquals(401, otherSession.get("/api/student/participations").status(), "其他会话应失效");
+        assertEquals(401, api().login("student1", PASSWORD).status(), "旧口令不能再登录");
+        ApiSession changedLogin = api().loggedIn("student1", "Changed@12345");
+        assertEquals(200, changedLogin.get("/api/auth/me").status());
+
+        ApiResponse reset = admin.post("/api/admin/users/" + STUDENT1 + "/reset-password",
+                Map.of("password", "Reset@12345"));
+        assertEquals(200, reset.status(), reset.body().toString());
+        assertEquals(401, changedLogin.get("/api/student/participations").status(), "重置后旧会话应失效");
+        assertEquals(401, api().login("student1", "Changed@12345").status());
+        ApiSession resetLogin = api().loggedIn("student1", "Reset@12345");
+        assertEquals(200, resetLogin.get("/api/auth/me").status());
+
+        // Disabling blocks the existing session and future logins; re-enabling restores login.
+        ApiSession student2 = api().loggedIn("student2", PASSWORD);
+        Map<String, Object> disable = new LinkedHashMap<>();
+        disable.put("username", "student2");
+        disable.put("grade", 2);
+        disable.put("enabled", false);
+        ApiResponse disabled = admin.put("/api/admin/users/" + STUDENT2, disable);
+        assertEquals(200, disabled.status(), disabled.body().toString());
+        assertFalse(disabled.body().path("enabled").asBoolean(true));
+        assertEquals(401, student2.get("/api/student/participations").status(), "停用后已有会话应失效");
+        ApiResponse blockedLogin = api().login("student2", PASSWORD);
+        assertEquals(403, blockedLogin.status());
+        assertEquals("ACCOUNT_DISABLED", blockedLogin.code());
+        assertEquals(1, admin.get("/api/admin/users?enabled=false").body().size());
+        disable.put("enabled", true);
+        assertEquals(200, admin.put("/api/admin/users/" + STUDENT2, disable).status());
+        assertEquals(200, api().loggedIn("student2", PASSWORD).get("/api/student/participations").status());
     }
 
     // ------------------------------------------------------------------

@@ -36,6 +36,7 @@ const router = createRouter({
       children: [
         { path: '', redirect: '/admin/review' },
         { path: 'review', name: 'admin-review', component: () => import('./views/AdminReviewView.vue'), meta: { roles: ['CAMPUS_ADMIN'], title: '活动审核' } },
+        { path: 'users', name: 'admin-users', component: () => import('./views/AdminUsersView.vue'), meta: { roles: ['CAMPUS_ADMIN'], title: '用户管理' } },
         { path: 'stats', name: 'admin-stats', component: () => import('./views/AdminStatsView.vue'), meta: { roles: ['CAMPUS_ADMIN'], title: '数据统计' } },
       ],
     },

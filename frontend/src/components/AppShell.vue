@@ -36,6 +36,11 @@
             </div>
             <div class="user-role">{{ roleNames[authState.user!.role] }} · {{ authState.user!.campusName }}</div>
           </div>
+          <el-tooltip content="修改密码" placement="bottom">
+            <button class="account-btn" aria-label="修改密码" @click="openPasswordDialog">
+              <el-icon><Key /></el-icon>
+            </button>
+          </el-tooltip>
           <el-tooltip content="退出登录" placement="bottom">
             <button class="logout-btn" aria-label="退出登录" @click="handleLogout">
               <el-icon><SwitchButton /></el-icon>
@@ -55,14 +60,62 @@
       <span>CampusFlow · 多校区校园活动推荐与名额分配系统</span>
       <span>规则公开，推荐可解释，每一个名额都可追溯</span>
     </footer>
+
+    <el-dialog
+      v-model="passwordVisible"
+      title="修改登录密码"
+      width="min(460px, 92vw)"
+      destroy-on-close
+      :close-on-click-modal="!changingPassword"
+      @closed="resetPasswordForm"
+    >
+      <el-form ref="passwordFormRef" :model="passwordForm" :rules="passwordRules" label-position="top" @submit.prevent>
+        <el-form-item label="当前密码" prop="currentPassword">
+          <el-input
+            v-model="passwordForm.currentPassword"
+            type="password"
+            show-password
+            autocomplete="current-password"
+            maxlength="100"
+            placeholder="请输入当前登录密码"
+          />
+        </el-form-item>
+        <el-form-item label="新密码" prop="newPassword">
+          <el-input
+            v-model="passwordForm.newPassword"
+            type="password"
+            show-password
+            autocomplete="new-password"
+            maxlength="64"
+            placeholder="8–64 个字符"
+          />
+        </el-form-item>
+        <el-form-item label="确认新密码" prop="confirmPassword">
+          <el-input
+            v-model="passwordForm.confirmPassword"
+            type="password"
+            show-password
+            autocomplete="new-password"
+            maxlength="64"
+            placeholder="请再次输入新密码"
+          />
+        </el-form-item>
+        <p class="password-hint">修改成功后当前页面保持登录，其他设备上的登录会话将自动失效。</p>
+      </el-form>
+      <template #footer>
+        <el-button :disabled="changingPassword" @click="passwordVisible = false">取消</el-button>
+        <el-button type="primary" :loading="changingPassword" @click="submitPasswordChange">确认修改</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessageBox } from 'element-plus'
-import { SwitchButton } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import { Key, SwitchButton } from '@element-plus/icons-vue'
+import { http, errorMessage } from '../api/http'
 import { authState, roleNames, logout, homeFor } from '../auth'
 import { gradeLabel } from '../utils'
 
@@ -97,6 +150,7 @@ const navItems = computed(() => {
   }
   return [
     { to: '/admin/review', label: '活动审核' },
+    { to: '/admin/users', label: '用户管理' },
     { to: '/admin/stats', label: '数据统计' },
   ]
 })
@@ -117,6 +171,58 @@ async function handleLogout() {
   }
   await logout()
   router.replace({ name: 'login' })
+}
+
+const passwordVisible = ref(false)
+const changingPassword = ref(false)
+const passwordFormRef = ref<FormInstance>()
+const passwordForm = reactive({ currentPassword: '', newPassword: '', confirmPassword: '' })
+const passwordRules: FormRules = {
+  currentPassword: [{ required: true, message: '请输入当前密码', trigger: 'blur' }],
+  newPassword: [
+    { required: true, message: '请输入新密码', trigger: 'blur' },
+    { min: 8, max: 64, message: '新密码长度需为 8–64 个字符', trigger: 'blur' },
+  ],
+  confirmPassword: [
+    { required: true, message: '请再次输入新密码', trigger: 'blur' },
+    {
+      validator: (_rule: unknown, value: unknown, callback: (error?: Error) => void) => {
+        if (value !== passwordForm.newPassword) callback(new Error('两次输入的新密码不一致'))
+        else callback()
+      },
+      trigger: 'blur',
+    },
+  ],
+}
+
+function openPasswordDialog() {
+  resetPasswordForm()
+  passwordVisible.value = true
+}
+
+function resetPasswordForm() {
+  passwordForm.currentPassword = ''
+  passwordForm.newPassword = ''
+  passwordForm.confirmPassword = ''
+  passwordFormRef.value?.clearValidate()
+}
+
+async function submitPasswordChange() {
+  const valid = await passwordFormRef.value?.validate().catch(() => false)
+  if (!valid) return
+  changingPassword.value = true
+  try {
+    await http.post('/auth/change-password', {
+      currentPassword: passwordForm.currentPassword,
+      newPassword: passwordForm.newPassword,
+    })
+    ElMessage.success('密码已修改')
+    passwordVisible.value = false
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    changingPassword.value = false
+  }
 }
 </script>
 
@@ -263,7 +369,8 @@ async function handleLogout() {
   color: var(--muted);
 }
 
-.logout-btn {
+.logout-btn,
+.account-btn {
   margin-left: 4px;
   width: 32px;
   height: 32px;
@@ -277,10 +384,23 @@ async function handleLogout() {
   transition: all 0.18s ease;
 }
 
+.account-btn:hover {
+  color: var(--brand);
+  border-color: #c7ddd3;
+  background: var(--brand-soft);
+}
+
 .logout-btn:hover {
   color: var(--red);
   border-color: #efc7c2;
   background: var(--red-soft);
+}
+
+.password-hint {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: #8a9d91;
 }
 
 .shell-main {

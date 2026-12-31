@@ -11,6 +11,30 @@ export interface AuthUser {
   grade?: number
 }
 
+export interface ManagedUser {
+  id: number
+  username: string
+  role: 'STUDENT' | 'ORGANIZER'
+  campusId: number
+  campusName: string
+  grade?: number
+  enabled: boolean
+  createdAt: string
+}
+
+export interface CreateUserPayload {
+  username: string
+  password: string
+  role: 'STUDENT' | 'ORGANIZER'
+  grade?: number
+}
+
+export interface UpdateUserPayload {
+  username: string
+  grade?: number
+  enabled: boolean
+}
+
 export interface Campus {
   id: number
   code: string
