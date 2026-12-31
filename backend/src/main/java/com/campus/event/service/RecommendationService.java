@@ -1,6 +1,7 @@
 package com.campus.event.service;
 
 import com.campus.event.common.ApiException;
+import com.campus.event.common.Paging;
 import com.campus.event.domain.Activity;
 import com.campus.event.domain.AppUser;
 import com.campus.event.domain.Campus;
@@ -16,12 +17,14 @@ import com.campus.event.security.UserPrincipal;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 
 @Service
 public class RecommendationService {
@@ -127,7 +130,8 @@ public class RecommendationService {
             }
 
             result.add(new Views.RecommendationView(
-                    activity.id(), activity.title(), activity.description(), activity.campusId(), activity.campusName(),
+                    activity.id(), activity.title(), activity.description(), activity.location(), activity.contact(),
+                    activity.campusId(), activity.campusName(),
                     activity.organizerName(), activity.startAt(), activity.endAt(), activity.regStartAt(),
                     activity.regEndAt(), activity.capacity(), confirmed, waitlisted, Math.max(0, activity.capacity() - confirmed),
                     tags, allowedCampuses, activity.gradeMin(), activity.gradeMax(),
@@ -141,6 +145,84 @@ public class RecommendationService {
                 .thenComparing(Views.RecommendationView::startAt)
                 .thenComparing(Views.RecommendationView::id));
         return result;
+    }
+
+    /**
+     * Filters and pages the already-ranked recommendation list. Scores always
+     * cover every eligible upcoming activity; only the presented slice changes.
+     */
+    public Views.RecommendationPage recommendPage(UserPrincipal principal, String rawKeyword, Long campusId,
+                                                  Long tagId, LocalDate dateFrom, LocalDate dateTo,
+                                                  String rawSort, String rawScope, Integer rawPage, Integer rawSize) {
+        if (dateFrom != null && dateTo != null && dateFrom.isAfter(dateTo)) {
+            throw ApiException.badRequest("INVALID_DATE_RANGE", "开始日期不能晚于结束日期");
+        }
+        String keyword = rawKeyword == null ? "" : rawKeyword.trim();
+        if (keyword.length() > 50) {
+            throw ApiException.badRequest("KEYWORD_TOO_LONG", "搜索关键词不能超过50个字符");
+        }
+        String scope = rawScope == null || rawScope.isBlank() ? "all" : rawScope.trim().toLowerCase(Locale.ROOT);
+        if (!List.of("all", "open", "mine").contains(scope)) {
+            throw ApiException.badRequest("INVALID_SCOPE", "推荐范围筛选值不合法");
+        }
+        String sort = rawSort == null || rawSort.isBlank() ? "score" : rawSort.trim().toLowerCase(Locale.ROOT);
+        if (!List.of("score", "deadline", "start").contains(sort)) {
+            throw ApiException.badRequest("INVALID_SORT", "推荐排序方式不合法");
+        }
+        List<Views.RecommendationView> all = recommendFor(principal);
+        long availableCount = all.stream()
+                .filter(view -> List.of("AVAILABLE", "FULL_WAITLISTABLE").contains(view.actionState())).count();
+        long mineCount = all.stream()
+                .filter(view -> view.myStatus() == ParticipationStatus.CONFIRMED
+                        || view.myStatus() == ParticipationStatus.WAITLISTED).count();
+        String needle = keyword.toLowerCase(Locale.ROOT);
+        Comparator<Views.RecommendationView> order = switch (sort) {
+            case "deadline" -> Comparator.comparing(Views.RecommendationView::regEndAt)
+                    .thenComparing(Views.RecommendationView::startAt).thenComparing(Views.RecommendationView::id);
+            case "start" -> Comparator.comparing(Views.RecommendationView::startAt)
+                    .thenComparing(Views.RecommendationView::regEndAt).thenComparing(Views.RecommendationView::id);
+            default -> Comparator.comparing(Views.RecommendationView::totalScore).reversed()
+                    .thenComparing(Views.RecommendationView::startAt).thenComparing(Views.RecommendationView::id);
+        };
+        List<Views.RecommendationView> filtered = all.stream()
+                .filter(view -> campusId == null || view.campusId() == campusId)
+                .filter(view -> tagId == null || view.tags().stream().anyMatch(tag -> tag.id() == tagId))
+                .filter(view -> dateFrom == null || !view.startAt().toLocalDate().isBefore(dateFrom))
+                .filter(view -> dateTo == null || !view.startAt().toLocalDate().isAfter(dateTo))
+                .filter(view -> scopeAllows(scope, view))
+                .filter(view -> needle.isEmpty() || matchesKeyword(view, needle))
+                .sorted(order)
+                .toList();
+        int page = Paging.page(rawPage);
+        int size = Paging.size(rawSize, 6);
+        int fromIndex = Math.min(filtered.size(), Paging.offset(page, size));
+        int toIndex = Math.min(filtered.size(), fromIndex + size);
+        return new Views.RecommendationPage(filtered.subList(fromIndex, toIndex), filtered.size(), page, size,
+                all.size(), availableCount, mineCount);
+    }
+
+    private static boolean scopeAllows(String scope, Views.RecommendationView view) {
+        if ("open".equals(scope)) {
+            return List.of("AVAILABLE", "FULL_WAITLISTABLE").contains(view.actionState());
+        }
+        if ("mine".equals(scope)) {
+            return view.myStatus() == ParticipationStatus.CONFIRMED
+                    || view.myStatus() == ParticipationStatus.WAITLISTED;
+        }
+        return true;
+    }
+
+    private static boolean matchesKeyword(Views.RecommendationView view, String needle) {
+        if (contains(view.title(), needle) || contains(view.description(), needle)
+                || contains(view.location(), needle) || contains(view.campusName(), needle)
+                || contains(view.organizerName(), needle)) {
+            return true;
+        }
+        return view.tags().stream().anyMatch(tag -> contains(tag.name(), needle));
+    }
+
+    private static boolean contains(String value, String needle) {
+        return value != null && value.toLowerCase(Locale.ROOT).contains(needle);
     }
 
     private static String gradeRange(Activity activity) {

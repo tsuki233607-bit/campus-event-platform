@@ -14,6 +14,7 @@ import com.campus.event.repository.ParticipationRepository;
 import com.campus.event.repository.ReferenceRepository;
 import com.campus.event.repository.UserRepository;
 import com.campus.event.security.UserPrincipal;
+import com.campus.event.common.Paging;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,29 +24,35 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Objects;
+import java.util.Locale;
+import java.util.Map;
 
 @Service
 public class ActivityService {
 
     private static final int MAX_CAPACITY = 5000;
     private static final int MAX_TAGS = 20;
+    private static final int MAX_LOCATION = 160;
+    private static final int MAX_CONTACT = 160;
 
     private final ActivityRepository activityRepository;
     private final ParticipationRepository participationRepository;
     private final ReferenceRepository referenceRepository;
     private final UserRepository userRepository;
+    private final NotificationService notificationService;
     private final Clock clock;
 
     public ActivityService(ActivityRepository activityRepository,
                            ParticipationRepository participationRepository,
                            ReferenceRepository referenceRepository,
                            UserRepository userRepository,
+                           NotificationService notificationService,
                            Clock clock) {
         this.activityRepository = activityRepository;
         this.participationRepository = participationRepository;
         this.referenceRepository = referenceRepository;
         this.userRepository = userRepository;
+        this.notificationService = notificationService;
         this.clock = clock;
     }
 
@@ -55,6 +62,36 @@ public class ActivityService {
 
     public List<Views.ActivityView> listForAdmin(UserPrincipal actor, ActivityStatus status) {
         return activityRepository.findByCampus(actor.getCampusId(), status).stream().map(this::toView).toList();
+    }
+
+    public Views.ActivityPage pageForOrganizer(UserPrincipal actor, String rawKeyword, String rawStatus,
+                                               Integer rawPage, Integer rawSize) {
+        String keyword = normalizeKeyword(rawKeyword);
+        ActivityStatus status = parseStatus(rawStatus);
+        int page = Paging.page(rawPage);
+        int size = Paging.size(rawSize, 6);
+        long total = activityRepository.countByOrganizer(actor.getId(), keyword, status);
+        List<Views.ActivityView> items = activityRepository
+                .searchByOrganizer(actor.getId(), keyword, status, size, Paging.offset(page, size))
+                .stream().map(this::toView).toList();
+        Map<String, Long> counts = emptyStatusCounts();
+        counts.putAll(activityRepository.countByOrganizerGrouped(actor.getId(), keyword));
+        return new Views.ActivityPage(items, total, page, size, counts);
+    }
+
+    public Views.ActivityPage pageForAdmin(UserPrincipal actor, String rawKeyword, String rawStatus,
+                                           Integer rawPage, Integer rawSize) {
+        String keyword = normalizeKeyword(rawKeyword);
+        ActivityStatus status = parseStatus(rawStatus);
+        int page = Paging.page(rawPage);
+        int size = Paging.size(rawSize, 6);
+        long total = activityRepository.countByCampus(actor.getCampusId(), keyword, status);
+        List<Views.ActivityView> items = activityRepository
+                .searchByCampus(actor.getCampusId(), keyword, status, size, Paging.offset(page, size))
+                .stream().map(this::toView).toList();
+        Map<String, Long> counts = emptyStatusCounts();
+        counts.putAll(activityRepository.countByCampusGrouped(actor.getCampusId(), keyword));
+        return new Views.ActivityPage(items, total, page, size, counts);
     }
 
     public Views.ActivityView getForOrganizer(UserPrincipal actor, long id) {
@@ -97,7 +134,8 @@ public class ActivityService {
         LocalDateTime now = now();
         NormalizedActivity n = validate(request, actor.getCampusId(), now);
         Activity draft = new Activity(0, actor.getId(), null, actor.getCampusId(), null,
-                n.title(), n.description(), n.startAt(), n.endAt(), n.regStartAt(), n.regEndAt(),
+                n.title(), n.description(), n.location(), n.contact(),
+                n.startAt(), n.endAt(), n.regStartAt(), n.regEndAt(),
                 n.capacity(), n.gradeMin(), n.gradeMax(), ActivityStatus.DRAFT, null, null, null, now);
         long id = activityRepository.insert(draft);
         activityRepository.replaceTags(id, n.tagIds());
@@ -115,7 +153,8 @@ public class ActivityService {
         LocalDateTime now = now();
         NormalizedActivity n = validate(request, actor.getCampusId(), now);
         Activity editable = new Activity(id, existing.organizerId(), existing.organizerName(),
-                actor.getCampusId(), existing.campusName(), n.title(), n.description(), n.startAt(), n.endAt(),
+                actor.getCampusId(), existing.campusName(), n.title(), n.description(), n.location(), n.contact(),
+                n.startAt(), n.endAt(),
                 n.regStartAt(), n.regEndAt(), n.capacity(), n.gradeMin(), n.gradeMax(),
                 ActivityStatus.DRAFT, null, null, null, existing.createdAt());
         activityRepository.updateEditable(editable, now);
@@ -149,6 +188,7 @@ public class ActivityService {
         ensurePublishable(activity, now);
         activityRepository.updateStatus(id, ActivityStatus.APPROVED, null, actor.getId(), now, now);
         activityRepository.insertReview(id, actor.getId(), "APPROVE", null, now);
+        notificationService.notifyActivityApproved(activity, now);
         return toView(findRequired(id));
     }
 
@@ -169,6 +209,7 @@ public class ActivityService {
         LocalDateTime now = now();
         activityRepository.updateStatus(id, ActivityStatus.REJECTED, reason, actor.getId(), now, now);
         activityRepository.insertReview(id, actor.getId(), "REJECT", reason, now);
+        notificationService.notifyActivityRejected(activity, reason, now);
         return toView(findRequired(id));
     }
 
@@ -216,11 +257,19 @@ public class ActivityService {
         }
         String title = request.title() == null ? "" : request.title().trim();
         String description = request.description() == null ? "" : request.description().trim();
+        String location = request.location() == null ? "" : request.location().trim();
+        String contact = request.contact() == null ? "" : request.contact().trim();
         if (title.length() < 2 || title.length() > 120) {
             throw field("INVALID_TITLE", "活动主题需为2至120个字");
         }
         if (description.isEmpty() || description.length() > 3000) {
             throw field("INVALID_DESCRIPTION", "活动说明不能为空，且不超过3000字");
+        }
+        if (location.isEmpty() || location.length() > MAX_LOCATION) {
+            throw field("INVALID_LOCATION", "活动地点不能为空，且不超过160个字");
+        }
+        if (contact.isEmpty() || contact.length() > MAX_CONTACT) {
+            throw field("INVALID_CONTACT", "咨询方式不能为空，且不超过160个字");
         }
         if (request.campusId() != null && request.campusId() != organizerCampusId) {
             throw ApiException.forbidden("CROSS_CAMPUS_ACTIVITY", "只能在本校区创建活动");
@@ -272,7 +321,7 @@ public class ActivityService {
             throw field("HOST_CAMPUS_REQUIRED", "允许报名的校区必须包含活动举办校区");
         }
 
-        return new NormalizedActivity(title, description, startAt.truncatedTo(ChronoUnit.MINUTES),
+        return new NormalizedActivity(title, description, location, contact, startAt.truncatedTo(ChronoUnit.MINUTES),
                 endAt.truncatedTo(ChronoUnit.MINUTES), regStartAt.truncatedTo(ChronoUnit.MINUTES),
                 regEndAt.truncatedTo(ChronoUnit.MINUTES), request.capacity(), request.gradeMin(),
                 request.gradeMax(), tagIds, allowedCampusIds);
@@ -299,6 +348,43 @@ public class ActivityService {
         return LocalDateTime.now(clock).withNano(0);
     }
 
+    private String normalizeKeyword(String raw) {
+        String keyword = raw == null ? "" : raw.trim();
+        if (keyword.length() > 50) {
+            throw ApiException.badRequest("KEYWORD_TOO_LONG", "搜索关键词不能超过50个字符");
+        }
+        return keyword;
+    }
+
+    private static ActivityStatus parseStatus(String raw) {
+        if (raw == null || raw.isBlank() || "ALL".equalsIgnoreCase(raw.trim())) {
+            return null;
+        }
+        try {
+            return ActivityStatus.valueOf(raw.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw ApiException.badRequest("INVALID_STATUS_FILTER", "活动状态筛选值不合法");
+        }
+    }
+
+    private static Map<String, Long> emptyStatusCounts() {
+        Map<String, Long> counts = new java.util.LinkedHashMap<>();
+        for (ActivityStatus status : ActivityStatus.values()) {
+            counts.put(status.name(), 0L);
+        }
+        return counts;
+    }
+
+    private static String phaseOf(Activity activity, LocalDateTime now) {
+        if (now.isBefore(activity.startAt())) {
+            return "UPCOMING";
+        }
+        if (now.isBefore(activity.endAt())) {
+            return "ONGOING";
+        }
+        return "ENDED";
+    }
+
     private Views.ActivityView toView(Activity a) {
         List<Tag> tags = activityRepository.findTags(a.id());
         List<Campus> allowed = activityRepository.findAllowedCampuses(a.id());
@@ -306,13 +392,15 @@ public class ActivityService {
         int waiting = participationRepository.countByStatus(a.id(), ParticipationStatus.WAITLISTED);
         List<Views.ReviewItem> reviews = activityRepository.findReviews(a.id());
         return new Views.ActivityView(a.id(), a.organizerId(), a.organizerName(), a.campusId(), a.campusName(),
-                a.title(), a.description(), a.startAt(), a.endAt(), a.regStartAt(), a.regEndAt(),
-                a.capacity(), a.gradeMin(), a.gradeMax(), a.status(), a.rejectReason(), a.reviewedAt(),
+                a.title(), a.description(), a.location(), a.contact(), a.startAt(), a.endAt(),
+                a.regStartAt(), a.regEndAt(),
+                a.capacity(), a.gradeMin(), a.gradeMax(), a.status(), phaseOf(a, now()), a.rejectReason(), a.reviewedAt(),
                 a.createdAt(), tags, allowed, confirmed, waiting, Math.max(0, a.capacity() - confirmed), reviews);
     }
 
     private record NormalizedActivity(
-            String title, String description, LocalDateTime startAt, LocalDateTime endAt,
+            String title, String description, String location, String contact,
+            LocalDateTime startAt, LocalDateTime endAt,
             LocalDateTime regStartAt, LocalDateTime regEndAt, int capacity, int gradeMin, int gradeMax,
             List<Long> tagIds, List<Long> allowedCampusIds
     ) {

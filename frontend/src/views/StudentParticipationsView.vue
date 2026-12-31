@@ -19,7 +19,7 @@
         <div class="summary-icon green"><el-icon><CircleCheckFilled /></el-icon></div>
         <div>
           <span class="summary-label">已确认报名</span>
-          <strong>{{ countStatus('CONFIRMED') }}</strong>
+          <strong>{{ counts.confirmed }}</strong>
         </div>
         <span class="summary-note">已被正式录取的名额</span>
       </div>
@@ -27,7 +27,7 @@
         <div class="summary-icon amber"><el-icon><Timer /></el-icon></div>
         <div>
           <span class="summary-label">正在候补</span>
-          <strong>{{ countStatus('WAITLISTED') }}</strong>
+          <strong>{{ counts.waitlisted }}</strong>
         </div>
         <span class="summary-note">不占名额，也不锁定时间</span>
       </div>
@@ -35,7 +35,7 @@
         <div class="summary-icon grey"><el-icon><Tickets /></el-icon></div>
         <div>
           <span class="summary-label">历史记录</span>
-          <strong>{{ historyCount }}</strong>
+          <strong>{{ counts.history }}</strong>
         </div>
         <span class="summary-note">取消、退出与被跳过的记录</span>
       </div>
@@ -49,7 +49,7 @@
             :key="tab.key"
             class="filter-tab"
             :class="{ active: activeTab === tab.key }"
-            @click="activeTab = tab.key"
+            @click="setTab(tab.key)"
           >{{ tab.label }}<span>{{ tabCount(tab.key) }}</span></button>
         </div>
         <button class="refresh-btn" :disabled="loading" @click="load">
@@ -58,18 +58,32 @@
         </button>
       </div>
 
+      <div class="search-row">
+        <el-input
+          v-model="keyword"
+          class="search-input"
+          placeholder="搜索活动名称、地点或主办方"
+          clearable
+          maxlength="50"
+          :prefix-icon="Search"
+          @keyup.enter="applySearch"
+          @clear="applySearch"
+        />
+        <span class="result-hint">共 {{ total }} 条{{ keyword.trim() ? '匹配记录' : '记录' }}</span>
+      </div>
+
       <div v-if="loading" class="loading-box"><el-skeleton :rows="4" animated /></div>
 
-      <div v-else-if="visible.length === 0" class="empty-state">
-        <strong>{{ records.length ? '这个分类下暂无记录' : '还没有参与记录' }}</strong>
-        <p>{{ records.length ? '切换分类查看其他参与记录。' : '在推荐页挑一场感兴趣的活动报名，记录会出现在这里。' }}</p>
-        <router-link v-if="!records.length" to="/student/recommend">
+      <div v-else-if="records.length === 0" class="empty-state">
+        <strong>{{ counts.all ? '没有符合条件的参与记录' : '还没有参与记录' }}</strong>
+        <p>{{ counts.all ? '换一个关键词或分类查看其他参与记录。' : '在推荐页挑一场感兴趣的活动报名，记录会出现在这里。' }}</p>
+        <router-link v-if="!counts.all" to="/student/recommend">
           <el-button type="primary">浏览推荐活动</el-button>
         </router-link>
       </div>
 
       <div v-else class="record-list">
-        <article v-for="row in visible" :key="row.id" class="record" :class="`record-${row.status.toLowerCase()}`">
+        <article v-for="row in records" :key="row.id" class="record" :class="`record-${row.status.toLowerCase()}`">
           <div class="record-date">
             <span>{{ dateMonth(row.startAt) }}</span>
             <strong>{{ dateDay(row.startAt) }}</strong>
@@ -81,10 +95,13 @@
               <span class="soft-chip" :class="statusTone(row.status)">
                 <span class="status-dot"></span>{{ participationStatusMeta[row.status].label }}
               </span>
+              <span v-if="row.phase !== 'UPCOMING'" class="soft-chip grey">{{ phaseMeta[row.phase]?.label || row.phase }}</span>
             </div>
             <div class="record-meta">
               <span><el-icon><Clock /></el-icon>{{ fmtRange(row.startAt, row.endAt) }}</span>
               <span><el-icon><Location /></el-icon>{{ row.campusName }} · {{ row.organizerName }}</span>
+              <span v-if="row.location"><el-icon><Location /></el-icon>{{ row.location }}</span>
+              <span v-if="row.contact"><el-icon><ChatDotRound /></el-icon>{{ row.contact }}</span>
               <span><el-icon><Ticket /></el-icon>名额 {{ row.capacity }}</span>
               <span v-if="row.queueTicket"><el-icon><Sort /></el-icon>排队号 {{ row.queueTicket }}</span>
             </div>
@@ -133,25 +150,44 @@
           </div>
         </article>
       </div>
+
+      <div v-if="total > pageSize" class="pagination-wrap">
+        <el-pagination
+          background
+          layout="prev, pager, next, total"
+          :total="total"
+          :page-size="pageSize"
+          :current-page="page"
+          @current-change="changePage"
+        />
+      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Compass, CircleCheckFilled, Timer, Tickets, Refresh, Clock, Location, Ticket, Sort, WarningFilled,
+  Search, ChatDotRound,
 } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
 import { http, errorMessage } from '../api/http'
-import type { EnrollmentResult, ParticipationView } from '../types'
-import { participationStatusMeta, fmtDateTime, fmtRange } from '../utils'
+import type { EnrollmentResult, ParticipationPage, ParticipationView } from '../types'
+import { participationStatusMeta, phaseMeta, fmtDateTime, fmtRange } from '../utils'
 
 const records = ref<ParticipationView[]>([])
 const loading = ref(true)
 const busyId = ref<number | null>(null)
 const activeTab = ref<'all' | 'confirmed' | 'waitlisted' | 'history'>('all')
+const keyword = ref('')
+const page = ref(1)
+const pageSize = 5
+const total = ref(0)
+const counts = reactive({ all: 0, confirmed: 0, waitlisted: 0, history: 0 })
+let requestSeq = 0
+let keywordTimer: number | undefined
 
 const tabs: { key: 'all' | 'confirmed' | 'waitlisted' | 'history'; label: string }[] = [
   { key: 'all', label: '全部' },
@@ -160,24 +196,11 @@ const tabs: { key: 'all' | 'confirmed' | 'waitlisted' | 'history'; label: string
   { key: 'history', label: '历史记录' },
 ]
 
-const historyStatuses = ['CANCELLED', 'WITHDRAWN', 'SKIPPED']
-const historyCount = computed(() => records.value.filter((r) => historyStatuses.includes(r.status)).length)
-const visible = computed(() => records.value.filter((row) => {
-  if (activeTab.value === 'confirmed') return row.status === 'CONFIRMED'
-  if (activeTab.value === 'waitlisted') return row.status === 'WAITLISTED'
-  if (activeTab.value === 'history') return historyStatuses.includes(row.status)
-  return true
-}))
-
-function countStatus(status: string) {
-  return records.value.filter((r) => r.status === status).length
-}
-
 function tabCount(key: string) {
-  if (key === 'all') return records.value.length
-  if (key === 'confirmed') return countStatus('CONFIRMED')
-  if (key === 'waitlisted') return countStatus('WAITLISTED')
-  return historyCount.value
+  if (key === 'all') return counts.all
+  if (key === 'confirmed') return counts.confirmed
+  if (key === 'waitlisted') return counts.waitlisted
+  return counts.history
 }
 
 function statusTone(status: string) {
@@ -211,16 +234,56 @@ function dateWeekday(value: string) {
 }
 
 async function load() {
+  const seq = ++requestSeq
   loading.value = true
   try {
-    const { data } = await http.get<ParticipationView[]>('/student/participations')
-    records.value = data
+    const params: Record<string, string | number> = { page: page.value, size: pageSize, tab: activeTab.value }
+    if (keyword.value.trim()) params.keyword = keyword.value.trim()
+    const { data } = await http.get<ParticipationPage>('/student/participations/page', { params })
+    if (seq !== requestSeq) return
+    records.value = data.items
+    total.value = data.total
+    page.value = data.page
+    counts.all = data.counts.all || 0
+    counts.confirmed = data.counts.confirmed || 0
+    counts.waitlisted = data.counts.waitlisted || 0
+    counts.history = data.counts.history || 0
+    if (data.items.length === 0 && data.total > 0 && page.value > 1) {
+      page.value = Math.max(1, Math.ceil(data.total / pageSize))
+      void load()
+    }
   } catch (error) {
-    ElMessage.error(errorMessage(error))
+    if (seq === requestSeq) ElMessage.error(errorMessage(error))
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
 }
+
+function setTab(key: 'all' | 'confirmed' | 'waitlisted' | 'history') {
+  if (activeTab.value === key) return
+  activeTab.value = key
+  page.value = 1
+  void load()
+}
+
+function applySearch() {
+  window.clearTimeout(keywordTimer)
+  page.value = 1
+  void load()
+}
+
+function changePage(next: number) {
+  page.value = next
+  void load()
+}
+
+watch(keyword, () => {
+  window.clearTimeout(keywordTimer)
+  keywordTimer = window.setTimeout(() => {
+    page.value = 1
+    void load()
+  }, 350)
+})
 
 async function cancelRegistration(row: ParticipationView) {
   try {
@@ -267,6 +330,7 @@ async function leaveWaitlist(row: ParticipationView) {
 }
 
 onMounted(load)
+onBeforeUnmount(() => window.clearTimeout(keywordTimer))
 </script>
 
 <style scoped>
@@ -602,5 +666,30 @@ onMounted(load)
     display: block;
     margin-left: 0;
   }
+}
+
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.search-row .search-input {
+  flex: 1 1 260px;
+  max-width: 420px;
+}
+
+.result-hint {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.pagination-wrap {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
 }
 </style>

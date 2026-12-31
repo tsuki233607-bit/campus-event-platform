@@ -22,32 +22,51 @@
         :key="tab.key"
         class="review-tab"
         :class="{ active: active === tab.key }"
-        @click="active = tab.key"
+        @click="setStatus(tab.key)"
       >
         <span class="tab-dot" :class="tab.key.toLowerCase()"></span>
         {{ tab.label }}
-        <span class="tab-count">{{ tab.key === 'ALL' ? activities.length : counts[tab.key] }}</span>
+        <span class="tab-count">{{ tab.key === 'ALL' ? allCount : counts[tab.key] }}</span>
       </button>
       <button class="refresh-btn" :disabled="loading" @click="load">
         <el-icon :class="{ spinning: loading }"><Refresh /></el-icon>刷新
       </button>
     </div>
 
+    <div class="review-search panel">
+      <el-input
+        v-model="keyword"
+        class="search-input"
+        placeholder="搜索活动名称、地点或介绍"
+        clearable
+        maxlength="50"
+        :prefix-icon="Search"
+        @keyup.enter="applySearch"
+        @clear="applySearch"
+      />
+      <el-button plain @click="applySearch">搜索</el-button>
+      <span class="result-hint">共 {{ total }} 场{{ keyword.trim() ? '符合条件的活动' : '活动' }}</span>
+    </div>
+
     <div v-if="loading" class="panel loading-panel"><el-skeleton :rows="7" animated /></div>
 
-    <div v-else-if="filtered.length === 0" class="panel empty-state">
-      <strong>{{ active === 'PENDING' ? '当前没有待审核的活动' : '这个分类下没有活动' }}</strong>
-      <p>{{ active === 'PENDING' ? '主办方提交活动后，这里会出现审核卡片。可以切换到其它分类查看历史记录。' : '切换上方分类查看其它审核状态的活动。' }}</p>
+    <div v-else-if="activities.length === 0" class="panel empty-state">
+      <strong>{{ hasFilters ? '没有符合条件的活动' : (active === 'PENDING' ? '当前没有待审核的活动' : '这个分类下没有活动') }}</strong>
+      <p>{{ hasFilters ? '换一个关键词或状态再试试。' : (active === 'PENDING' ? '主办方提交活动后，这里会出现审核卡片。可以切换到其它分类查看历史记录。' : '切换上方分类查看其它审核状态的活动。') }}</p>
+      <el-button v-if="hasFilters" plain @click="clearFilters">清空筛选</el-button>
     </div>
 
     <div v-else class="review-list">
-      <article v-for="item in filtered" :key="item.id" class="review-card panel">
+      <article v-for="item in activities" :key="item.id" class="review-card panel">
         <div class="card-accent" :class="item.status.toLowerCase()"></div>
         <div class="review-head">
           <div class="head-main">
             <div class="status-row">
               <el-tag :type="activityStatusMeta[item.status].type" effect="light" round size="small">
                 {{ activityStatusMeta[item.status].label }}
+              </el-tag>
+              <el-tag v-if="item.status === 'APPROVED'" :type="phaseMeta[item.phase]?.type || 'info'" effect="plain" round size="small">
+                {{ phaseMeta[item.phase]?.label || item.phase }}
               </el-tag>
               <span class="submitted-by">由 <strong>{{ item.organizerName }}</strong> 提交 · {{ item.campusName }}</span>
             </div>
@@ -82,6 +101,14 @@
             <div><span>报名资格</span><strong>{{ gradeRangeText(item.gradeMin, item.gradeMax) }} · {{ allowedNames(item) }}</strong></div>
           </div>
           <div class="fact">
+            <span class="fact-icon green"><el-icon><Location /></el-icon></span>
+            <div><span>活动地点</span><strong>{{ item.location || '未填写' }}</strong></div>
+          </div>
+          <div class="fact">
+            <span class="fact-icon amber"><el-icon><ChatDotRound /></el-icon></span>
+            <div><span>咨询方式</span><strong>{{ item.contact || '未填写' }}</strong></div>
+          </div>
+          <div class="fact">
             <span class="fact-icon rose"><el-icon><Tickets /></el-icon></span>
             <div><span>名额设置</span><strong>{{ item.capacity }} 人 <small>已报 {{ item.confirmedCount }} · 候补 {{ item.waitlistedCount }}</small></strong></div>
           </div>
@@ -96,7 +123,7 @@
         </div>
         <div v-else-if="item.status === 'APPROVED'" class="approved-note">
           <el-icon><CircleCheckFilled /></el-icon>
-          已通过并进入学生的推荐候选集，核心字段已锁定。
+          {{ item.phase === 'ENDED' ? '活动已结束，核心字段保持锁定。' : item.phase === 'ONGOING' ? '活动正在进行中，核心字段保持锁定。' : '已通过并进入学生的推荐候选集，核心字段已锁定。' }}
         </div>
 
         <div class="review-foot">
@@ -132,6 +159,17 @@
       </article>
     </div>
 
+    <div v-if="total > pageSize" class="pagination-wrap">
+      <el-pagination
+        background
+        layout="prev, pager, next, total"
+        :total="total"
+        :page-size="pageSize"
+        :current-page="page"
+        @current-change="changePage"
+      />
+    </div>
+
     <el-dialog v-model="rejectVisible" title="驳回活动申请" width="min(520px, 94vw)" :close-on-click-modal="!rejecting">
       <div v-if="rejectTarget" class="reject-dialog-body">
         <div class="reject-target">
@@ -164,15 +202,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Refresh, CircleCheckFilled, Clock, Calendar, User, Tickets, WarningFilled, CloseBold, CircleCheck,
+  Search, Location, ChatDotRound,
 } from '@element-plus/icons-vue'
 import { http, errorMessage } from '../api/http'
 import { authState } from '../auth'
-import type { ActivityStatus, ActivityView } from '../types'
-import { activityStatusMeta, fmtDateTime, fmtRange, gradeRangeText } from '../utils'
+import type { ActivityPage, ActivityStatus, ActivityView } from '../types'
+import { activityStatusMeta, phaseMeta, fmtDateTime, fmtRange, gradeRangeText } from '../utils'
 
 const activities = ref<ActivityView[]>([])
 const loading = ref(true)
@@ -185,6 +224,12 @@ const rejectVisible = ref(false)
 const rejectTarget = ref<ActivityView | null>(null)
 const rejectReason = ref('')
 const rejecting = ref(false)
+const keyword = ref('')
+const page = ref(1)
+const pageSize = 6
+const total = ref(0)
+let requestSeq = 0
+let keywordTimer: number | undefined
 
 const tabs: { key: 'ALL' | ActivityStatus; label: string }[] = [
   { key: 'PENDING', label: '待我审核' },
@@ -198,8 +243,8 @@ const quickReasons = [
   '请补充安全预案或交通安排说明后重新提交。',
 ]
 
-const filtered = computed(() => active.value === 'ALL'
-  ? activities.value : activities.value.filter((a) => a.status === active.value))
+const allCount = computed(() => counts.DRAFT + counts.PENDING + counts.APPROVED + counts.REJECTED)
+const hasFilters = computed(() => Boolean(keyword.value.trim() || active.value !== 'PENDING'))
 
 function allowedNames(item: ActivityView) {
   return item.allowedCampuses.map((c) => c.name).join('、')
@@ -215,19 +260,63 @@ function toggle(id: number) {
 }
 
 async function load() {
+  const seq = ++requestSeq
   loading.value = true
   try {
-    const { data } = await http.get<ActivityView[]>('/admin/activities')
-    activities.value = data
+    const params: Record<string, string | number> = { page: page.value, size: pageSize }
+    if (keyword.value.trim()) params.keyword = keyword.value.trim()
+    if (active.value !== 'ALL') params.status = active.value
+    const { data } = await http.get<ActivityPage>('/admin/activities/page', { params })
+    if (seq !== requestSeq) return
+    activities.value = data.items
+    total.value = data.total
+    page.value = data.page
     for (const key of ['DRAFT', 'PENDING', 'APPROVED', 'REJECTED'] as ActivityStatus[]) {
-      counts[key] = data.filter((a) => a.status === key).length
+      counts[key] = data.statusCounts[key] || 0
+    }
+    if (data.items.length === 0 && data.total > 0 && page.value > 1) {
+      page.value = Math.max(1, Math.ceil(data.total / pageSize))
+      void load()
     }
   } catch (error) {
-    ElMessage.error(errorMessage(error))
+    if (seq === requestSeq) ElMessage.error(errorMessage(error))
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
 }
+
+function setStatus(key: 'ALL' | ActivityStatus) {
+  if (active.value === key) return
+  active.value = key
+  page.value = 1
+  void load()
+}
+
+function applySearch() {
+  window.clearTimeout(keywordTimer)
+  page.value = 1
+  void load()
+}
+
+function clearFilters() {
+  keyword.value = ''
+  active.value = 'PENDING'
+  page.value = 1
+  void load()
+}
+
+function changePage(next: number) {
+  page.value = next
+  void load()
+}
+
+watch(keyword, () => {
+  window.clearTimeout(keywordTimer)
+  keywordTimer = window.setTimeout(() => {
+    page.value = 1
+    void load()
+  }, 350)
+})
 
 async function approve(item: ActivityView) {
   try {
@@ -276,6 +365,7 @@ async function confirmReject() {
 }
 
 onMounted(load)
+onBeforeUnmount(() => window.clearTimeout(keywordTimer))
 </script>
 
 <style scoped>
@@ -882,5 +972,31 @@ onMounted(load)
   .pending-alert {
     width: 100%;
   }
+}
+
+.review-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+
+.review-search .search-input {
+  flex: 1 1 260px;
+  max-width: 420px;
+}
+
+.result-hint {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.pagination-wrap {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 18px;
 }
 </style>

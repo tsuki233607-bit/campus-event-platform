@@ -40,6 +40,19 @@ const router = createRouter({
         { path: 'stats', name: 'admin-stats', component: () => import('./views/AdminStatsView.vue'), meta: { roles: ['CAMPUS_ADMIN'], title: '数据统计' } },
       ],
     },
+    {
+      path: '/notifications',
+      component: () => import('./components/AppShell.vue'),
+      meta: { roles: ['STUDENT', 'ORGANIZER', 'CAMPUS_ADMIN'] },
+      children: [
+        {
+          path: '',
+          name: 'notifications',
+          component: () => import('./views/NotificationsView.vue'),
+          meta: { roles: ['STUDENT', 'ORGANIZER', 'CAMPUS_ADMIN'], title: '消息中心' },
+        },
+      ],
+    },
     { path: '/:pathMatch(.*)*', redirect: '/' },
     {
       path: '/',

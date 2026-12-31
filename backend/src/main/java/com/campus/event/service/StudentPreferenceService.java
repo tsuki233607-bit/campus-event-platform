@@ -1,6 +1,7 @@
 package com.campus.event.service;
 
 import com.campus.event.common.ApiException;
+import com.campus.event.common.Paging;
 import com.campus.event.domain.AppUser;
 import com.campus.event.domain.Activity;
 import com.campus.event.domain.Enums.ParticipationStatus;
@@ -20,8 +21,11 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 @Service
@@ -112,12 +116,71 @@ public class StudentPreferenceService {
                 }
             }
             result.add(new Views.ParticipationView(row.id(), activity.id(), activity.title(),
-                    activity.campusName(), activity.organizerName(), activity.startAt(), activity.endAt(),
-                    activity.regStartAt(), activity.regEndAt(), activity.capacity(), row.status(),
+                    activity.campusName(), activity.organizerName(), activity.location(), activity.contact(),
+                    activity.startAt(), activity.endAt(),
+                    activity.regStartAt(), activity.regEndAt(), activity.capacity(), phaseOf(activity, now), row.status(),
                     row.queueTicket(), row.updatedAt(), reasonCode, reasonDetail,
                     row.status() == ParticipationStatus.CONFIRMED && open,
                     row.status() == ParticipationStatus.WAITLISTED && open));
         }
         return result;
+    }
+
+    public Views.ParticipationPage myParticipationsPage(UserPrincipal actor, String rawKeyword,
+                                                        String rawTab, Integer rawPage, Integer rawSize) {
+        String keyword = rawKeyword == null ? "" : rawKeyword.trim();
+        if (keyword.length() > 50) {
+            throw ApiException.badRequest("KEYWORD_TOO_LONG", "搜索关键词不能超过50个字符");
+        }
+        String tab = rawTab == null || rawTab.isBlank() ? "all" : rawTab.trim().toLowerCase(Locale.ROOT);
+        if (!List.of("all", "confirmed", "waitlisted", "history").contains(tab)) {
+            throw ApiException.badRequest("INVALID_TAB", "参与记录分类不合法");
+        }
+        List<Views.ParticipationView> all = myParticipations(actor);
+        Map<String, Long> counts = new LinkedHashMap<>();
+        counts.put("all", (long) all.size());
+        counts.put("confirmed", countStatus(all, "CONFIRMED"));
+        counts.put("waitlisted", countStatus(all, "WAITLISTED"));
+        counts.put("history", countStatus(all, "CANCELLED") + countStatus(all, "WITHDRAWN")
+                + countStatus(all, "SKIPPED"));
+        String needle = keyword.toLowerCase(Locale.ROOT);
+        List<Views.ParticipationView> filtered = all.stream()
+                .filter(row -> matchesTab(tab, row.status().name()))
+                .filter(row -> needle.isEmpty() || contains(row.title(), needle)
+                        || contains(row.organizerName(), needle) || contains(row.campusName(), needle)
+                        || contains(row.location(), needle))
+                .toList();
+        int page = Paging.page(rawPage);
+        int size = Paging.size(rawSize, 5);
+        int fromIndex = Math.min(filtered.size(), Paging.offset(page, size));
+        int toIndex = Math.min(filtered.size(), fromIndex + size);
+        return new Views.ParticipationPage(filtered.subList(fromIndex, toIndex), filtered.size(), page, size, counts);
+    }
+
+    private static long countStatus(List<Views.ParticipationView> rows, String status) {
+        return rows.stream().filter(row -> row.status().name().equals(status)).count();
+    }
+
+    private static boolean matchesTab(String tab, String status) {
+        return switch (tab) {
+            case "confirmed" -> "CONFIRMED".equals(status);
+            case "waitlisted" -> "WAITLISTED".equals(status);
+            case "history" -> List.of("CANCELLED", "WITHDRAWN", "SKIPPED").contains(status);
+            default -> true;
+        };
+    }
+
+    private static boolean contains(String value, String needle) {
+        return value != null && value.toLowerCase(Locale.ROOT).contains(needle);
+    }
+
+    private static String phaseOf(Activity activity, LocalDateTime now) {
+        if (now.isBefore(activity.startAt())) {
+            return "UPCOMING";
+        }
+        if (now.isBefore(activity.endAt())) {
+            return "ONGOING";
+        }
+        return "ENDED";
     }
 }

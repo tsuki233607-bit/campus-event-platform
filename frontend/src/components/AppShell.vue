@@ -36,6 +36,13 @@
             </div>
             <div class="user-role">{{ roleNames[authState.user!.role] }} · {{ authState.user!.campusName }}</div>
           </div>
+          <el-tooltip content="消息中心" placement="bottom">
+            <router-link to="/notifications" class="notification-btn" aria-label="消息中心">
+              <el-badge :value="notificationState.unread" :hidden="notificationState.unread === 0" :max="99">
+                <el-icon><Bell /></el-icon>
+              </el-badge>
+            </router-link>
+          </el-tooltip>
           <el-tooltip content="修改密码" placement="bottom">
             <button class="account-btn" aria-label="修改密码" @click="openPasswordDialog">
               <el-icon><Key /></el-icon>
@@ -111,13 +118,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
-import { Key, SwitchButton } from '@element-plus/icons-vue'
+import { Bell, Key, SwitchButton } from '@element-plus/icons-vue'
 import { http, errorMessage } from '../api/http'
 import { authState, roleNames, logout, homeFor } from '../auth'
 import { gradeLabel } from '../utils'
+import { notificationState, loadUnreadCount } from '../notifications'
 
 const route = useRoute()
 const router = useRouter()
@@ -135,6 +143,17 @@ const studentNames: Record<string, string> = {
 }
 const displayName = computed(() => studentNames[authState.user?.username || ''] || authState.user?.username || '')
 const initial = computed(() => displayName.value.slice(0, 1))
+
+let unreadTimer: number | undefined
+onMounted(() => {
+  void loadUnreadCount()
+  unreadTimer = window.setInterval(() => {
+    void loadUnreadCount()
+  }, 60000)
+})
+onBeforeUnmount(() => {
+  if (unreadTimer !== undefined) window.clearInterval(unreadTimer)
+})
 
 const navItems = computed(() => {
   const role = authState.user?.role
@@ -370,7 +389,8 @@ async function submitPasswordChange() {
 }
 
 .logout-btn,
-.account-btn {
+.account-btn,
+.notification-btn {
   margin-left: 4px;
   width: 32px;
   height: 32px;
@@ -384,10 +404,29 @@ async function submitPasswordChange() {
   transition: all 0.18s ease;
 }
 
-.account-btn:hover {
+.account-btn:hover,
+.notification-btn:hover {
   color: var(--brand);
   border-color: #c7ddd3;
   background: var(--brand-soft);
+}
+
+.notification-btn {
+  text-decoration: none;
+  position: relative;
+}
+
+.notification-btn :deep(.el-badge) {
+  display: inline-flex;
+}
+
+.notification-btn :deep(.el-badge__content) {
+  top: -1px;
+  right: 1px;
+  font-size: 9px;
+  height: 15px;
+  line-height: 15px;
+  padding: 0 4px;
 }
 
 .logout-btn:hover {

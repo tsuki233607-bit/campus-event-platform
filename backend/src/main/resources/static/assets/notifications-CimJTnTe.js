@@ -1,0 +1,1 @@
+import{v as a,N as n}from"./index-Dq26gi-O.js";const o=a({unread:0});function c(t){o.unread=Math.max(0,Number(t)||0)}async function i(){try{const{data:t}=await n.get("/notifications/unread-count");c(t.count??0)}catch{}}export{i as l,o as n,c as s};

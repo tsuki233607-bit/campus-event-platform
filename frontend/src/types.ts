@@ -82,6 +82,8 @@ export interface ActivityView {
   campusName: string
   title: string
   description: string
+  location: string
+  contact: string
   startAt: string
   endAt: string
   regStartAt: string
@@ -90,6 +92,7 @@ export interface ActivityView {
   gradeMin: number
   gradeMax: number
   status: ActivityStatus
+  phase: 'UPCOMING' | 'ONGOING' | 'ENDED'
   rejectReason?: string
   reviewedAt?: string
   createdAt: string
@@ -104,6 +107,8 @@ export interface ActivityView {
 export interface ActivityRequest {
   title: string
   description: string
+  location: string
+  contact: string
   campusId: number
   startAt: string
   endAt: string
@@ -116,10 +121,20 @@ export interface ActivityRequest {
   allowedCampusIds: number[]
 }
 
+export interface ActivityPage {
+  items: ActivityView[]
+  total: number
+  page: number
+  size: number
+  statusCounts: Record<ActivityStatus, number>
+}
+
 export interface RecommendationView {
   id: number
   title: string
   description: string
+  location: string
+  contact: string
   campusId: number
   campusName: string
   organizerName: string
@@ -151,6 +166,16 @@ export interface RecommendationView {
   registrationOpen: boolean
 }
 
+export interface RecommendationPage {
+  items: RecommendationView[]
+  total: number
+  page: number
+  size: number
+  allCount: number
+  availableCount: number
+  mineCount: number
+}
+
 export interface EnrollmentResult {
   code: string
   message: string
@@ -166,11 +191,14 @@ export interface ParticipationView {
   title: string
   campusName: string
   organizerName: string
+  location: string
+  contact: string
   startAt: string
   endAt: string
   regStartAt: string
   regEndAt: string
   capacity: number
+  phase: 'UPCOMING' | 'ONGOING' | 'ENDED'
   status: ParticipationStatus
   queueTicket?: number
   updatedAt: string
@@ -178,6 +206,33 @@ export interface ParticipationView {
   latestReasonDetail?: string
   cancellable: boolean
   withdrawable: boolean
+}
+
+export interface ParticipationPage {
+  items: ParticipationView[]
+  total: number
+  page: number
+  size: number
+  counts: { all: number; confirmed: number; waitlisted: number; history: number }
+}
+
+export interface NotificationView {
+  id: number
+  type: string
+  title: string
+  body: string
+  activityId?: number
+  read: boolean
+  createdAt: string
+  readAt?: string
+}
+
+export interface NotificationPage {
+  items: NotificationView[]
+  total: number
+  page: number
+  size: number
+  unreadCount: number
 }
 
 export interface ParticipantView {
@@ -216,6 +271,7 @@ export interface ActivityStatRow {
   activityId: number
   title: string
   startAt: string
+  phase: 'UPCOMING' | 'ONGOING' | 'ENDED'
   capacity: number
   confirmed: number
   waitlisted: number
@@ -239,4 +295,6 @@ export interface CampusStatistics {
   skippedTotal: number
   usageRate: number
   activities: ActivityStatRow[]
+  from?: string
+  to?: string
 }

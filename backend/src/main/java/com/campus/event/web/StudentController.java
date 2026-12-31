@@ -6,6 +6,7 @@ import com.campus.event.service.EnrollmentService;
 import com.campus.event.service.RecommendationService;
 import com.campus.event.service.StudentPreferenceService;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -13,8 +14,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
@@ -38,6 +41,23 @@ public class StudentController {
         return recommendationService.recommendFor(actor);
     }
 
+    @GetMapping("/recommendations/page")
+    public Views.RecommendationPage recommendationPage(@AuthenticationPrincipal UserPrincipal actor,
+                                                       @RequestParam(required = false) String keyword,
+                                                       @RequestParam(required = false) Long campusId,
+                                                       @RequestParam(required = false) Long tagId,
+                                                       @RequestParam(required = false)
+                                                       @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
+                                                       @RequestParam(required = false)
+                                                       @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
+                                                       @RequestParam(required = false) String sort,
+                                                       @RequestParam(required = false) String scope,
+                                                       @RequestParam(required = false) Integer page,
+                                                       @RequestParam(required = false) Integer size) {
+        return recommendationService.recommendPage(actor, keyword, campusId, tagId, dateFrom, dateTo,
+                sort, scope, page, size);
+    }
+
     @GetMapping("/preferences")
     public Views.PreferenceView preferences(@AuthenticationPrincipal UserPrincipal actor) {
         return studentPreferenceService.getPreferences(actor);
@@ -52,6 +72,15 @@ public class StudentController {
     @GetMapping("/participations")
     public List<Views.ParticipationView> myParticipations(@AuthenticationPrincipal UserPrincipal actor) {
         return studentPreferenceService.myParticipations(actor);
+    }
+
+    @GetMapping("/participations/page")
+    public Views.ParticipationPage participationPage(@AuthenticationPrincipal UserPrincipal actor,
+                                                     @RequestParam(required = false) String keyword,
+                                                     @RequestParam(required = false) String tab,
+                                                     @RequestParam(required = false) Integer page,
+                                                     @RequestParam(required = false) Integer size) {
+        return studentPreferenceService.myParticipationsPage(actor, keyword, tab, page, size);
     }
 
     @PostMapping("/activities/{activityId}/register")

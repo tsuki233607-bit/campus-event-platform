@@ -34,24 +34,43 @@
         :key="tab.key"
         class="status-tab"
         :class="{ active: activeStatus === tab.key }"
-        @click="activeStatus = tab.key"
-      >{{ tab.label }}<span>{{ tab.key === 'ALL' ? activities.length : counts[tab.key as keyof typeof counts] }}</span></button>
+        @click="setStatus(tab.key)"
+      >{{ tab.label }}<span>{{ tab.key === 'ALL' ? allCount : counts[tab.key as keyof typeof counts] }}</span></button>
+    </div>
+
+    <div class="list-search panel">
+      <el-input
+        v-model="keyword"
+        class="search-input"
+        placeholder="搜索活动名称、地点或介绍"
+        clearable
+        maxlength="50"
+        :prefix-icon="Search"
+        @keyup.enter="applySearch"
+        @clear="applySearch"
+      />
+      <el-button plain @click="applySearch">搜索</el-button>
+      <span class="result-hint">共 {{ total }} 场{{ keyword.trim() ? '符合条件的活动' : '活动' }}</span>
     </div>
 
     <div v-if="loading" class="panel loading-panel"><el-skeleton :rows="6" animated /></div>
 
-    <div v-else-if="filtered.length === 0" class="panel empty-state">
-      <strong>{{ activities.length ? '这个状态下暂时没有活动' : '还没有创建过活动' }}</strong>
-      <p>{{ activities.length ? '切换状态筛选看看其它活动。' : '点击右上角“发布新活动”，填写活动信息并保存草稿。' }}</p>
-      <el-button v-if="!activities.length" type="primary" @click="$router.push('/organizer/activities/new')">创建第一场活动</el-button>
+    <div v-else-if="activities.length === 0" class="panel empty-state">
+      <strong>{{ hasFilters ? '没有符合条件的活动' : '还没有创建过活动' }}</strong>
+      <p>{{ hasFilters ? '换一个关键词或状态再试试。' : '点击右上角“发布新活动”，填写活动信息并保存草稿。' }}</p>
+      <el-button v-if="hasFilters" plain @click="clearFilters">清空筛选</el-button>
+      <el-button v-else type="primary" @click="$router.push('/organizer/activities/new')">创建第一场活动</el-button>
     </div>
 
     <div v-else class="activity-grid">
-      <article v-for="item in filtered" :key="item.id" class="org-card panel">
+      <article v-for="item in activities" :key="item.id" class="org-card panel">
         <div class="card-top">
           <div class="top-left">
             <el-tag :type="activityStatusMeta[item.status].type" effect="light" round size="small">
               {{ activityStatusMeta[item.status].label }}
+            </el-tag>
+            <el-tag v-if="item.status === 'APPROVED'" :type="phaseMeta[item.phase]?.type || 'info'" effect="plain" round size="small">
+              {{ phaseMeta[item.phase]?.label || item.phase }}
             </el-tag>
             <span class="campus-tag"><el-icon><Location /></el-icon>{{ item.campusName }}</span>
           </div>
@@ -70,6 +89,14 @@
           <div class="info-row">
             <span class="info-label"><el-icon><Clock /></el-icon>活动时间</span>
             <span class="info-value">{{ fmtRange(item.startAt, item.endAt) }}</span>
+          </div>
+          <div class="info-row">
+            <span class="info-label"><el-icon><Location /></el-icon>活动地点</span>
+            <span class="info-value">{{ item.location || '未填写' }}</span>
+          </div>
+          <div class="info-row">
+            <span class="info-label"><el-icon><ChatDotRound /></el-icon>咨询方式</span>
+            <span class="info-value">{{ item.contact || '未填写' }}</span>
           </div>
           <div class="info-row">
             <span class="info-label"><el-icon><Calendar /></el-icon>报名窗口</span>
@@ -98,9 +125,9 @@
         <div v-else-if="item.status === 'PENDING'" class="pending-banner">
           <span class="spinner-dot"></span>已提交给{{ item.campusName }}校区管理员，等待审核结果。
         </div>
-        <div v-else-if="item.status === 'APPROVED'" class="approved-banner">
+        <div v-else-if="item.status === 'APPROVED'" class="approved-banner" :class="{ ended: item.phase === 'ENDED' }">
           <el-icon><CircleCheckFilled /></el-icon>
-          已发布至推荐列表，活动时间、容量与资格条件已锁定。
+          {{ item.phase === 'ENDED' ? '活动已结束，名单与操作日志仍可查看。' : item.phase === 'ONGOING' ? '活动正在进行中。' : '已发布至推荐列表，活动时间、容量与资格条件已锁定。' }}
         </div>
 
         <div class="card-footer">
@@ -128,6 +155,17 @@
           </div>
         </div>
       </article>
+    </div>
+
+    <div v-if="total > pageSize" class="pagination-wrap">
+      <el-pagination
+        background
+        layout="prev, pager, next, total"
+        :total="total"
+        :page-size="pageSize"
+        :current-page="page"
+        @current-change="changePage"
+      />
     </div>
 
     <el-drawer v-model="drawerVisible" size="min(760px, 96vw)" :title="drawerTitle" destroy-on-close>
@@ -199,23 +237,29 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Plus, ArrowRight, InfoFilled, Location, Clock, Calendar, User, WarningFilled, CircleCheckFilled,
-  EditPen, Tickets, Document,
+  EditPen, Tickets, Document, Search, ChatDotRound,
 } from '@element-plus/icons-vue'
 import { http, errorMessage } from '../api/http'
 import { authState } from '../auth'
-import type { ActivityStatus, ActivityView, OperationLog, ParticipantsView, ParticipationStatus } from '../types'
+import type { ActivityPage, ActivityStatus, ActivityView, OperationLog, ParticipantsView, ParticipationStatus } from '../types'
 import {
-  activityStatusMeta, participationStatusMeta, fmtDateTime, fmtRange, gradeRangeText, gradeLabel,
+  activityStatusMeta, phaseMeta, participationStatusMeta, fmtDateTime, fmtRange, gradeRangeText, gradeLabel,
 } from '../utils'
 
 const activities = ref<ActivityView[]>([])
 const loading = ref(true)
 const activeStatus = ref<'ALL' | ActivityStatus>('ALL')
 const submittingId = ref<number | null>(null)
+const keyword = ref('')
+const page = ref(1)
+const pageSize = 6
+const total = ref(0)
+let requestSeq = 0
+let keywordTimer: number | undefined
 
 const tabs: { key: 'ALL' | ActivityStatus; label: string }[] = [
   { key: 'ALL', label: '全部' },
@@ -226,23 +270,67 @@ const tabs: { key: 'ALL' | ActivityStatus; label: string }[] = [
 ]
 
 const counts = reactive<Record<ActivityStatus, number>>({ DRAFT: 0, PENDING: 0, APPROVED: 0, REJECTED: 0 })
-const filtered = computed(() => activeStatus.value === 'ALL'
-  ? activities.value : activities.value.filter((a) => a.status === activeStatus.value))
+const allCount = computed(() => counts.DRAFT + counts.PENDING + counts.APPROVED + counts.REJECTED)
+const hasFilters = computed(() => Boolean(keyword.value.trim() || activeStatus.value !== 'ALL'))
 
 async function load() {
+  const seq = ++requestSeq
   loading.value = true
   try {
-    const { data } = await http.get<ActivityView[]>('/organizer/activities')
-    activities.value = data
+    const params: Record<string, string | number> = { page: page.value, size: pageSize }
+    if (keyword.value.trim()) params.keyword = keyword.value.trim()
+    if (activeStatus.value !== 'ALL') params.status = activeStatus.value
+    const { data } = await http.get<ActivityPage>('/organizer/activities/page', { params })
+    if (seq !== requestSeq) return
+    activities.value = data.items
+    total.value = data.total
+    page.value = data.page
     for (const status of ['DRAFT', 'PENDING', 'APPROVED', 'REJECTED'] as ActivityStatus[]) {
-      counts[status] = data.filter((a) => a.status === status).length
+      counts[status] = data.statusCounts[status] || 0
+    }
+    if (data.items.length === 0 && data.total > 0 && page.value > 1) {
+      page.value = Math.max(1, Math.ceil(data.total / pageSize))
+      void load()
     }
   } catch (error) {
-    ElMessage.error(errorMessage(error))
+    if (seq === requestSeq) ElMessage.error(errorMessage(error))
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
 }
+
+function setStatus(key: 'ALL' | ActivityStatus) {
+  if (activeStatus.value === key) return
+  activeStatus.value = key
+  page.value = 1
+  void load()
+}
+
+function applySearch() {
+  window.clearTimeout(keywordTimer)
+  page.value = 1
+  void load()
+}
+
+function clearFilters() {
+  keyword.value = ''
+  activeStatus.value = 'ALL'
+  page.value = 1
+  void load()
+}
+
+function changePage(next: number) {
+  page.value = next
+  void load()
+}
+
+watch(keyword, () => {
+  window.clearTimeout(keywordTimer)
+  keywordTimer = window.setTimeout(() => {
+    page.value = 1
+    void load()
+  }, 350)
+})
 
 function seatPercent(item: ActivityView) {
   return Math.min(100, Math.round((item.confirmedCount / Math.max(1, item.capacity)) * 100))
@@ -312,6 +400,7 @@ function statusLabel(status?: string) {
 }
 
 onMounted(load)
+onBeforeUnmount(() => window.clearTimeout(keywordTimer))
 </script>
 
 <style scoped>
@@ -908,5 +997,37 @@ onMounted(load)
   .flow-step b {
     font-size: 16px;
   }
+}
+
+.list-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+
+.list-search .search-input {
+  flex: 1 1 260px;
+  max-width: 420px;
+}
+
+.result-hint {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.approved-banner.ended {
+  background: #f2f5f3;
+  border-color: #e0e8e2;
+  color: #6e8377;
+}
+
+.pagination-wrap {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 18px;
 }
 </style>

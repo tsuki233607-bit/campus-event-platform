@@ -102,6 +102,7 @@ public class SecurityConfig {
                         .permitAll()
                         .requestMatchers("/api/auth/login", "/api/auth/csrf", "/api/health").permitAll()
                         .requestMatchers("/api/auth/**", "/api/meta/**").authenticated()
+                        .requestMatchers("/api/notifications/**").authenticated()
                         .requestMatchers("/api/student/**").hasRole("STUDENT")
                         .requestMatchers("/api/organizer/**").hasRole("ORGANIZER")
                         .requestMatchers("/api/admin/**").hasRole("CAMPUS_ADMIN")

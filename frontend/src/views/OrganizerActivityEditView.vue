@@ -55,6 +55,29 @@
               placeholder="活动内容、流程、注意事项等，最多3000字"
             />
           </div>
+          <div class="two-col">
+            <div class="field">
+              <label for="location">活动地点 <em>*</em></label>
+              <el-input
+                id="location"
+                v-model="form.location"
+                maxlength="160"
+                show-word-limit
+                placeholder="例如：主校区 · 图书馆报告厅"
+              />
+            </div>
+            <div class="field">
+              <label for="contact">咨询方式 <em>*</em></label>
+              <el-input
+                id="contact"
+                v-model="form.contact"
+                maxlength="160"
+                show-word-limit
+                placeholder="例如：周老师 · 校内邮箱 zhou@campus.example"
+              />
+            </div>
+          </div>
+          <p class="field-help">地点与咨询方式会展示在推荐卡片和学生的参与记录中，请在提交审核前核对。</p>
           <div class="field">
             <label>举办校区</label>
             <div class="locked-campus">
@@ -233,6 +256,8 @@ const rejectReason = ref('')
 const form = reactive({
   title: '',
   description: '',
+  location: '',
+  contact: '',
   campusId: authState.user?.campusId || 0,
   startAt: '',
   endAt: '',
@@ -257,6 +282,8 @@ function setNewDefaults() {
 function populate(data: ActivityView) {
   form.title = data.title
   form.description = data.description
+  form.location = data.location
+  form.contact = data.contact
   form.campusId = data.campusId
   form.startAt = dayjs(data.startAt).format('YYYY-MM-DDTHH:mm:ss')
   form.endAt = dayjs(data.endAt).format('YYYY-MM-DDTHH:mm:ss')
@@ -316,6 +343,14 @@ function validate(): boolean {
     ElMessage.warning('请填写活动介绍')
     return false
   }
+  if (!form.location.trim() || form.location.trim().length > 160) {
+    ElMessage.warning('请填写活动地点，且不超过160个字')
+    return false
+  }
+  if (!form.contact.trim() || form.contact.trim().length > 160) {
+    ElMessage.warning('请填写咨询方式，且不超过160个字')
+    return false
+  }
   if (!form.startAt || !form.endAt || !form.regStartAt || !form.regEndAt) {
     ElMessage.warning('请完整填写活动时间与报名起止时间')
     return false
@@ -364,6 +399,8 @@ async function save(submit: boolean) {
     const payload: ActivityRequest = {
       title: form.title.trim(),
       description: form.description.trim(),
+      location: form.location.trim(),
+      contact: form.contact.trim(),
       campusId: form.campusId,
       startAt: form.startAt,
       endAt: form.endAt,

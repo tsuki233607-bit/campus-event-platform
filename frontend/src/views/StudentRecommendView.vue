@@ -10,17 +10,17 @@
       </div>
       <div class="welcome-side">
         <div class="mini-stat">
-          <span class="mini-num">{{ items.length }}</span>
+          <span class="mini-num">{{ stats.allCount }}</span>
           <span class="mini-label">近期可关注</span>
         </div>
         <div class="mini-divider"></div>
         <div class="mini-stat">
-          <span class="mini-num accent">{{ availableCount }}</span>
+          <span class="mini-num accent">{{ stats.availableCount }}</span>
           <span class="mini-label">当前可报名</span>
         </div>
         <div class="mini-divider"></div>
         <div class="mini-stat">
-          <span class="mini-num">{{ mineCount }}</span>
+          <span class="mini-num">{{ stats.mineCount }}</span>
           <span class="mini-label">我的有效参与</span>
         </div>
       </div>
@@ -33,7 +33,7 @@
           :key="tab.key"
           class="filter-tab"
           :class="{ active: filter === tab.key }"
-          @click="filter = tab.key"
+          @click="setScope(tab.key)"
         >
           {{ tab.label }}
           <span>{{ countFor(tab.key) }}</span>
@@ -43,6 +43,44 @@
         <el-icon><Setting /></el-icon>
         调整兴趣与空闲时间
       </router-link>
+    </div>
+
+    <div class="search-bar panel">
+      <el-input
+        v-model="query.keyword"
+        class="search-keyword"
+        placeholder="搜索活动名称、地点、标签或主办方"
+        clearable
+        maxlength="50"
+        :prefix-icon="Search"
+        @keyup.enter="applyFilters"
+        @clear="applyFilters"
+      />
+      <el-select v-model="query.campusId" class="filter-select" placeholder="举办校区" clearable @change="applyFilters">
+        <el-option v-for="campus in authState.reference?.campuses || []" :key="campus.id" :label="campus.name" :value="campus.id" />
+      </el-select>
+      <el-select v-model="query.tagId" class="filter-select" placeholder="兴趣标签" clearable @change="applyFilters">
+        <el-option v-for="tag in authState.reference?.tags || []" :key="tag.id" :label="tag.name" :value="tag.id" />
+      </el-select>
+      <el-date-picker
+        v-model="query.dateRange"
+        class="filter-date"
+        type="daterange"
+        value-format="YYYY-MM-DD"
+        range-separator="至"
+        start-placeholder="活动开始日期"
+        end-placeholder="结束日期"
+        @change="applyFilters"
+      />
+      <el-select v-model="query.sort" class="filter-select" @change="applyFilters">
+        <el-option label="按匹配分排序" value="score" />
+        <el-option label="按报名截止排序" value="deadline" />
+        <el-option label="按活动开始排序" value="start" />
+      </el-select>
+      <el-button type="primary" plain @click="applyFilters">
+        <el-icon><Search /></el-icon>搜索
+      </el-button>
+      <el-button text :disabled="!hasActiveQuery && query.sort === 'score'" @click="resetFilters">重置筛选</el-button>
     </div>
 
     <div v-if="loading" class="loading-wrap panel">
@@ -55,14 +93,15 @@
       <el-button type="primary" plain @click="load">重新加载</el-button>
     </div>
 
-    <div v-else-if="filtered.length === 0" class="panel empty-state">
-      <strong>{{ items.length ? '这个分类下暂时没有活动' : '最近还没有可推荐的活动' }}</strong>
-      <p>{{ items.length ? '换一个筛选条件看看。' : '等待主办方提交并审核通过新的校园活动，稍后再来看看。' }}</p>
+    <div v-else-if="items.length === 0" class="panel empty-state">
+      <strong>{{ stats.allCount ? '没有符合条件活动' : '最近还没有可推荐的活动' }}</strong>
+      <p>{{ stats.allCount ? '换一个关键词或筛选条件看看。' : '等待主办方提交并审核通过新的校园活动，稍后再来看看。' }}</p>
+      <el-button v-if="stats.allCount" plain @click="resetFilters">清空筛选</el-button>
     </div>
 
     <div v-else class="recommend-list">
       <article
-        v-for="(item, index) in filtered"
+        v-for="(item, index) in items"
         :key="item.id"
         class="rec-card panel"
         :style="{ animationDelay: `${Math.min(index, 6) * 50}ms` }"
@@ -94,6 +133,20 @@
               <div>
                 <span class="meta-k">活动时间</span>
                 <span class="meta-v">{{ fmtRange(item.startAt, item.endAt) }}</span>
+              </div>
+            </div>
+            <div class="meta-item">
+              <el-icon><Location /></el-icon>
+              <div>
+                <span class="meta-k">活动地点</span>
+                <span class="meta-v">{{ item.location || '地点待确认' }}</span>
+              </div>
+            </div>
+            <div class="meta-item">
+              <el-icon><ChatDotRound /></el-icon>
+              <div>
+                <span class="meta-k">咨询方式</span>
+                <span class="meta-v">{{ item.contact || '请联系主办方' }}</span>
               </div>
             </div>
             <div class="meta-item">
@@ -222,16 +275,27 @@
         </aside>
       </article>
     </div>
+
+    <div v-if="total > pageSize" class="pagination-wrap">
+      <el-pagination
+        background
+        layout="prev, pager, next, total"
+        :total="total"
+        :page-size="pageSize"
+        :current-page="page"
+        @current-change="changePage"
+      />
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Setting, Clock, Location, Calendar, User, Right, WarningFilled } from '@element-plus/icons-vue'
+import { Setting, Clock, Location, Calendar, User, Right, WarningFilled, Search, ChatDotRound } from '@element-plus/icons-vue'
 import { http, errorMessage } from '../api/http'
 import { authState } from '../auth'
-import type { EnrollmentResult, RecommendationView } from '../types'
+import type { EnrollmentResult, RecommendationPage, RecommendationView } from '../types'
 import {
   actionStateMeta, dateParts, fmtDateTime, fmtRange, gradeRangeText,
 } from '../utils'
@@ -242,6 +306,18 @@ const loadError = ref('')
 const filter = ref<'all' | 'open' | 'mine'>('all')
 const busyId = ref<number | null>(null)
 const expanded = reactive(new Set<number>())
+const page = ref(1)
+const pageSize = 6
+const total = ref(0)
+const stats = reactive({ allCount: 0, availableCount: 0, mineCount: 0 })
+const query = reactive<{
+  keyword: string
+  campusId?: number
+  tagId?: number
+  dateRange: [string, string] | null
+  sort: 'score' | 'deadline' | 'start'
+}>({ keyword: '', campusId: undefined, tagId: undefined, dateRange: null, sort: 'score' })
+let requestSeq = 0
 
 const filters: { key: 'all' | 'open' | 'mine'; label: string }[] = [
   { key: 'all', label: '全部推荐' },
@@ -260,32 +336,76 @@ const greeting = computed(() => {
   if (hour < 18) return '下午好'
   return '晚上好'
 })
-const availableCount = computed(() => items.value.filter((i) => i.actionState === 'AVAILABLE').length)
-const mineCount = computed(() => items.value.filter((i) => ['CONFIRMED', 'WAITLISTED'].includes(i.myStatus || '')).length)
-
-const filtered = computed(() => items.value.filter((item) => {
-  if (filter.value === 'open') return ['AVAILABLE', 'FULL_WAITLISTABLE'].includes(item.actionState)
-  if (filter.value === 'mine') return ['CONFIRMED', 'WAITLISTED'].includes(item.myStatus || '')
-  return true
-}))
+const hasActiveQuery = computed(() => Boolean(
+  query.keyword.trim() || query.campusId || query.tagId || query.dateRange?.length,
+))
 
 function countFor(key: 'all' | 'open' | 'mine') {
-  if (key === 'all') return items.value.length
-  if (key === 'open') return items.value.filter((i) => ['AVAILABLE', 'FULL_WAITLISTABLE'].includes(i.actionState)).length
-  return items.value.filter((i) => ['CONFIRMED', 'WAITLISTED'].includes(i.myStatus || '')).length
+  if (key === 'all') return stats.allCount
+  if (key === 'open') return stats.availableCount
+  return stats.mineCount
 }
 
 async function load() {
+  const seq = ++requestSeq
   loading.value = true
   loadError.value = ''
   try {
-    const { data } = await http.get<RecommendationView[]>('/student/recommendations')
-    items.value = data
+    const params: Record<string, string | number> = {
+      page: page.value,
+      size: pageSize,
+      scope: filter.value,
+      sort: query.sort,
+    }
+    const keyword = query.keyword.trim()
+    if (keyword) params.keyword = keyword
+    if (query.campusId) params.campusId = query.campusId
+    if (query.tagId) params.tagId = query.tagId
+    if (query.dateRange?.[0]) params.dateFrom = query.dateRange[0]
+    if (query.dateRange?.[1]) params.dateTo = query.dateRange[1]
+    const { data } = await http.get<RecommendationPage>('/student/recommendations/page', { params })
+    if (seq !== requestSeq) return
+    items.value = data.items
+    total.value = data.total
+    page.value = data.page
+    stats.allCount = data.allCount
+    stats.availableCount = data.availableCount
+    stats.mineCount = data.mineCount
+    if (data.items.length === 0 && data.total > 0 && page.value > 1) {
+      page.value = Math.max(1, Math.ceil(data.total / pageSize))
+      void load()
+    }
   } catch (error) {
-    loadError.value = errorMessage(error)
+    if (seq === requestSeq) loadError.value = errorMessage(error)
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
+}
+
+function applyFilters() {
+  page.value = 1
+  void load()
+}
+
+function resetFilters() {
+  query.keyword = ''
+  query.campusId = undefined
+  query.tagId = undefined
+  query.dateRange = null
+  query.sort = 'score'
+  applyFilters()
+}
+
+function setScope(key: 'all' | 'open' | 'mine') {
+  if (filter.value === key) return
+  filter.value = key
+  page.value = 1
+  void load()
+}
+
+function changePage(next: number) {
+  page.value = next
+  void load()
 }
 
 function actionLabel(item: RecommendationView) {
@@ -1001,6 +1121,43 @@ onMounted(load)
   .capacity-track {
     width: 100%;
     max-width: none;
+  }
+}
+
+.search-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+
+.search-keyword {
+  flex: 1 1 240px;
+  min-width: 200px;
+}
+
+.filter-select {
+  width: 140px;
+}
+
+.filter-date {
+  width: 260px;
+}
+
+.pagination-wrap {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+
+@media (max-width: 700px) {
+  .search-keyword,
+  .filter-select,
+  .filter-date {
+    width: 100%;
+    flex-basis: 100%;
   }
 }
 </style>

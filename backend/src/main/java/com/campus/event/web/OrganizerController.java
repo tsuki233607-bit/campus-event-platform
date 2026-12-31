@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -29,6 +30,15 @@ public class OrganizerController {
     @GetMapping
     public List<Views.ActivityView> list(@AuthenticationPrincipal UserPrincipal actor) {
         return activityService.listForOrganizer(actor);
+    }
+
+    @GetMapping("/page")
+    public Views.ActivityPage page(@AuthenticationPrincipal UserPrincipal actor,
+                                   @RequestParam(required = false) String keyword,
+                                   @RequestParam(required = false) String status,
+                                   @RequestParam(required = false) Integer page,
+                                   @RequestParam(required = false) Integer size) {
+        return activityService.pageForOrganizer(actor, keyword, status, page, size);
     }
 
     @PostMapping

@@ -1,6 +1,6 @@
 # CampusFlow · 多校区校园活动推荐与名额分配系统
 
-Web 开发课程期末项目（第七题）初版实现。面向多校区讲座、竞赛和社团活动，已完成活动发布与审核、可解释推荐、报名与取消、候补与复核递补、主办方名单及校区统计的完整 P0 闭环。
+Web 开发课程期末项目（第七题）初版实现。面向多校区讲座、竞赛和社团活动，已完成活动发布与审核、可解释推荐、报名与取消、候补与复核递补、主办方名单及校区统计的完整 P0 闭环，并补充了账号管理、活动地点与咨询方式、站内通知、检索筛选分页、活动结束展示状态及统计时间范围筛选。
 
 > 当前版本：`v0.1.0`，初版可运行实现。后端采用 Spring Boot 3.5.16（与计划书的 4.x 选型有差异，见文末“初版边界”）。界面为无构建主题插件的 Vue 3 单页应用；前端构建产物随 WAR 发布，课程部署时由外部 Tomcat 10.1 同源提供页面和接口。
 
@@ -10,9 +10,9 @@ Web 开发课程期末项目（第七题）初版实现。面向多校区讲座�
 
 | 角色 | 已实现能力 |
 | --- | --- |
-| 学生 | 登录/注销；按兴趣、校区、空闲时间查看可解释推荐；报名、取消；满额加入候补、退出候补；查看候补号、报名状态及被跳过原因；维护兴趣标签与具体空闲时段；修改本人登录密码。 |
-| 活动主办方 | 查看自己的活动与流转状态；新建、编辑草稿或已驳回活动；提交审核/重新提交；查看报名与候补名单、跳过说明及完整操作日志；修改本人登录密码。 |
-| 校区管理员 | 仅查看本校区活动；审核通过或填写原因驳回；查看审核轨迹；查看本校区已通过活动的容量、有效报名、候补、取消/退出/跳过及名额使用率；维护本校区学生与活动主办方账号（新建、编辑、启停用、重置口令）；修改本人登录密码。 |
+| 学生 | 登录/注销；按兴趣、校区、空闲时间查看可解释推荐，并按关键词、校区、标签、活动日期筛选、按匹配分/报名截止/开始时间排序和分页；报名、取消；满额加入候补、退出候补；查看候补号、报名状态及被跳过原因；查看活动地点与咨询方式；查看候补递补/跳过及活动提醒等站内消息与未读角标；维护兴趣标签与具体空闲时段；搜索和分页查看参与记录；修改本人登录密码。 |
+| 活动主办方 | 查看自己的活动与流转状态，按关键词、状态搜索并分页；新建、编辑草稿或已驳回活动（含活动地点、咨询方式）；提交审核/重新提交；查看报名与候补名单、跳过说明及完整操作日志；接收审核通过/驳回站内通知；修改本人登录密码。 |
+| 校区管理员 | 仅查看本校区活动，按关键词、状态搜索并分页；审核通过或填写原因驳回并通知主办方；查看审核轨迹；查看本校区已通过活动的容量、有效报名、候补、取消/退出/跳过及名额使用率，可按活动开始日期范围筛选并查看“未开始/进行中/已结束”阶段；维护本校区学生与活动主办方账号（新建、编辑、启停用、重置口令）；查看本人站内消息与未读角标；修改本人登录密码。 |
 
 核心规则：
 
@@ -21,12 +21,14 @@ Web 开发课程期末项目（第七题）初版实现。面向多校区讲座�
 - **并发安全**：所有影响名额的状态写入先锁活动行、再锁学生行；使用 `READ COMMITTED`、真实 `CONFIRMED` 记录计数和 `(activity_id, student_id)` 唯一约束，不维护易失步的可写占用计数。
 - **取消与递补同事务**：取消已确认报名后，在同一事务内按排队号逐个锁学生并复核窗口、账号、年级、允许校区、时间冲突；不合格写 `SKIPPED` 与原因码，首位合格者转为 `CONFIRMED`，全部完成才提交。
 - **幂等与可追溯**：重复报名/加入候补返回已有结果；重复取消、重复退出候补不会再次触发递补；所有状态变化写入 `operation_log`，包含动作、前后状态、原因码、说明及请求号。
+- **站内通知**：审核通过/驳回在同一事务内通知主办方；候补递补成功/被跳过在同一事务内通知学生；定时任务对 24 小时内即将开始的活动提醒已确认学生、对即将截止的候补学生提醒报名截止，使用 `(user_id, dedupe_key)` 唯一约束保证重复扫描不重复发送。
 
 ## 页面预览
 
 | 登录页 | 运营配置（主办方） |
 | --- | --- |
 | ![登录页](docs/screenshots/01-login.png) | ![主办方活动](docs/screenshots/07-organizer-activities.png) |
+| ![消息中心](docs/screenshots/20-notifications.png) | ![学生推荐检索](docs/screenshots/19-student-recommend-search.png) |
 
 更多截图见 [docs/screenshots](docs/screenshots)。界面截图由无头 Chrome 在真实运行的本初版上完成登录和交互后截取，覆盖学生、主办方、管理员三个角色及手机宽度布局。
 
@@ -36,7 +38,7 @@ Web 开发课程期末项目（第七题）初版实现。面向多校区讲座�
 | --- | --- |
 | 前端 | Vue 3.5.48、TypeScript、Vite 6.4.6、Vue Router 4.6.5（hash 路由）、Element Plus 2.14.10、Axios、dayjs |
 | 后端 | Java 17、Spring Boot 3.5.16、Spring Security 6（标准会话 + CSRF）、Spring MVC、Spring JDBC、Bean Validation |
-| 数据库 | MySQL 8.0，InnoDB，`utf8mb4`；真实 MySQL 做测试，不用 H2 替代 |
+| 数据库 | MySQL 8.0，InnoDB，`utf8mb4`；Flyway 版本化迁移（V1 基线、V2 通知与活动地点/联系方式）；真实 MySQL 做测试，不用 H2 替代 |
 | 打包与交付 | Maven Wrapper；前端产物写入后端静态资源目录；打成 WAR 并部署到外部 Tomcat 10.1；Nginx 反代样例和 Tomcat systemd 样例 |
 
 请求链路：浏览器 → 同源 `/api`（开发时 Vite 代理）→ Spring Security/CSRF → Controller → Service/Transactions → MySQL。生产环境由外部 Tomcat（默认 `8080`，可置于 Nginx/TLS 之后）提供前端资源和接口。
@@ -49,7 +51,7 @@ campus-event-platform/
 │  ├─ pom.xml、mvnw、mvnw.cmd、.mvn/            # 后端与 Maven Wrapper
 │  ├─ src/main/java/com/campus/event/            # 主程序、安全、接口、服务、仓储
 │  ├─ src/main/resources/application.yml         # 默认配置（均为环境变量可覆盖）
-│  ├─ src/main/resources/db/schema.sql           # 11张业务表，幂等建表
+│  ├─ src/main/resources/db/migration/           # Flyway 迁移脚本（V1 基线，V2 活动地点/联系方式与通知表）
 │  ├─ src/main/resources/static/                 # Vite 构建产物（会被打进 WAR）
 │  └─ src/test/                                  # 纯单元测试 + 真实 HTTP/MySQL 集成测试
 ├─ frontend/
@@ -137,6 +139,8 @@ java -jar target\campus-event-platform.war
 
 若数据库为空，启动时自动写入 2 个校区、5 名学生、2 名主办方、2 名管理员、8 个兴趣标签及 9 场虚构活动。**只有校区表为空时才写入，不会覆盖已有业务数据。**
 
+数据库结构由 Flyway 在启动时自动迁移：旧库首次升级会建立 `flyway_schema_history` 基线并执行后续版本（V2 增加活动地点、咨询方式及通知表），无需手工删表；升级前请备份数据库，并确保应用账号具备迁移权限。
+
 > 若 Maven Wrapper 提示无法写入用户目录缓存，可把 Maven 用户目录和本地仓库指到一个可写目录后再运行，例如：
 > ```powershell
 > $env:MAVEN_USER_HOME = 'D:\codex\maven-home'
@@ -204,8 +208,9 @@ java -jar target\campus-event-platform.war
 | `APP_SEED_ENABLED` | `true` | 是否允许空库首次写入演示数据；生产演示可保留，不需要时设 `false` |
 | `APP_DEMO_PASSWORD` | 空 | 首次写入演示账号的统一口令；空则生成随机口令并仅在日志出现一次；至少8字符 |
 | `SESSION_COOKIE_SECURE` | `false` | 生产 HTTPS 环境务必设为 `true` |
+| `APP_REMINDERS_ENABLED` | `true` | 是否启用站内提醒定时扫描；设为 `false` 时不运行“临近开始/截止”提醒，审核/递补等事件通知仍会生成 |
 
-JVM、会话超时、连接池超时等在 `backend/src/main/resources/application.yml`。生产上线步骤与 2 GB 建议见 [部署说明](#部署说明)及 [Tomcat 10.1 + WAR 部署说明](docs/DEPLOYMENT.md)。
+JVM、会话超时、连接池超时、提醒扫描间隔（默认 5 分钟）与提醒窗口（默认 24 小时）等在 `backend/src/main/resources/application.yml`。启动时由 Flyway 自动执行数据库迁移；旧库会按版本升级，应用数据库账号需要 `CREATE`、`ALTER`、`INDEX` 等迁移权限（见部署说明）。生产上线步骤与 2 GB 建议见 [部署说明](#部署说明)及 [Tomcat 10.1 + WAR 部署说明](docs/DEPLOYMENT.md)。
 
 ## 测试
 
@@ -222,16 +227,16 @@ cd backend
 .\mvnw.cmd test
 ```
 
-本次交付前实际运行结果（2026-12-31 本地重跑）：**18 个测试全部通过，0 失败、0 错误**。测试直接走真实 HTTP、Cookie/CSRF、固定测试时钟、真实 MySQL；并发测试用独立登录会话和线程闸门同步发起请求，并在测试配置下于取得活动锁后注入短暂延迟，使竞争请求真正进入同一临界区。测试类会自动维护测试库夹具，**只可用于测试库**。
+本次交付前实际运行结果（2026-12-31 本地重跑）：**22 个测试全部通过，0 失败、0 错误**。测试直接走真实 HTTP、Cookie/CSRF、固定测试时钟、真实 MySQL；并发测试用独立登录会话和线程闸门同步发起请求，并在测试配置下于取得活动锁后注入短暂延迟，使竞争请求真正进入同一临界区。测试类会自动维护测试库夹具，**只可用于测试库**。`pom.xml` 的 Surefire 配置已内置 Mockito 所需 JVM 参数，受限环境可直接运行测试。
 
 | 测试类 | 数量 | 覆盖重点 |
 | --- | --- | --- |
 | `RecommendationCalculatorTest` | 5 | 67.50 示例、重叠/相邻空闲时段先合并、越界不重复计分、无标签/无命中、小数舍入。 |
-| `CampusEventIntegrationTest` | 13 | 认证与角色越权、审核与跨校区范围、驳回修改重提、审核轨迹保留、偏好与推荐/资格分离、半开时间区间、报名窗口关闭、候补跳过与递补事务、幂等、无人合格留空位、5 类真实并发场景；校区管理员新建/编辑/启停用/重置口令、跨校区隔离、管理员账号不可管理；口令重置、停用及自助改密后的会话失效。 |
+| `CampusEventIntegrationTest` | 17 | 认证与角色越权、审核与跨校区范围、驳回修改重提、审核轨迹保留、偏好与推荐/资格分离、半开时间区间、报名窗口关闭、候补跳过与递补事务、幂等、无人合格留空位、5 类真实并发场景；校区管理员新建/编辑/启停用/重置口令、跨校区隔离、管理员账号不可管理；口令重置、停用及自助改密后的会话失效；活动地点/咨询方式校验与阶段展示；审核/递补/跳过通知、跨用户已读隔离；提醒扫描幂等；推荐/参与记录/活动/通知的搜索、筛选、排序、分页与统计日期范围。 |
 
 并发轮次：最后席位 50 轮；同人同活动 4 客户端并发重复提交 20 轮；同一学生并发报两场重叠活动（交换请求方向）25 轮；并发重复取消 20 轮；取消与新报名竞争 20 轮。详细记录见 [docs/TEST_REPORT.md](docs/TEST_REPORT.md)。
 
-另外使用一次性无头 Chrome 脚本做了界面走查：学生通过页面成功报名后按钮变为“取消报名”、名单抽屉可见 `student1`、操作日志展示“学生报名成功”、管理员待审核与统计页可渲染，390 px 手机宽度无横向溢出，全程无未捕获页面异常。该脚本不属于仓库测试套件，截图保留在 `docs/screenshots`。
+另外使用一次性无头 Chrome 脚本做了界面走查：学生通过页面成功报名后按钮变为“取消报名”、名单抽屉可见 `student1`、操作日志展示“学生报名成功”、管理员待审核与统计页可渲染，390 px 手机宽度无横向溢出，全程无未捕获页面异常。本轮新增界面走查覆盖推荐页关键词检索与分页、消息中心未读角标与全部已读、主办方活动检索与地点/联系方式表单、管理员审核搜索、统计日期范围筛选及移动端；脚本不属于仓库测试套件，截图保留在 `docs/screenshots`。
 
 ## API 概览
 
@@ -247,26 +252,36 @@ cd backend
 | POST | `/api/auth/change-password` | 已登录 | `{currentPassword,newPassword}` 修改本人登录口令；保留当前会话，其他会话失效 |
 | GET | `/api/meta/reference` | 已登录 | 校区、标签、年级字典 |
 | GET | `/api/student/recommendations` | 学生 | 已通过且未开始的活动、分数、理由与动作状态 |
+| GET | `/api/student/recommendations/page?keyword=&campusId=&tagId=&dateFrom=&dateTo=&sort=&scope=&page=&size=` | 学生 | 推荐检索、排序与分页；`sort=score/deadline/start`，`scope=all/open/mine`；返回 `items/total/page/size` 及全局 `allCount/availableCount/mineCount` |
 | GET / PUT | `/api/student/preferences` | 学生 | 读取/整体替换兴趣标签和空闲时段 |
 | GET | `/api/student/participations` | 学生 | 我的全部参与记录、候补号、跳过原因 |
+| GET | `/api/student/participations/page?keyword=&tab=&page=&size=` | 学生 | 参与记录按名称/地点/主办方搜索，`tab=all/confirmed/waitlisted/history`，返回各分类计数与分页 |
 | POST | `/api/student/activities/{id}/register` | 学生 | 报名（幂等返回 `ALREADY_REGISTERED`） |
 | DELETE | `/api/student/activities/{id}/registration` | 学生 | 取消已确认报名并同步递补 |
 | POST | `/api/student/activities/{id}/waitlist` | 学生 | 满额时加入候补 |
 | DELETE | `/api/student/activities/{id}/waitlist` | 学生 | 退出候补（不触发递补） |
 | GET / POST | `/api/organizer/activities` | 主办方 | 我的活动 / 新建草稿 |
+| GET | `/api/organizer/activities/page?keyword=&status=&page=&size=` | 主办方 | 我的活动关键词/状态检索与分页，返回各状态计数 |
 | GET / PUT | `/api/organizer/activities/{id}` | 主办方（本人） | 查看 / 修改草稿或已驳回活动 |
 | POST | `/api/organizer/activities/{id}/submit` | 主办方（本人） | 草稿/已驳回 → 待审核 |
 | GET | `/api/organizer/activities/{id}/participants` | 主办方（本人） | 名单、候补号、原因及操作日志 |
 | GET | `/api/admin/activities?status=` | 校区管理员 | 本校区活动，可按状态筛选 |
+| GET | `/api/admin/activities/page?keyword=&status=&page=&size=` | 校区管理员 | 本校区活动关键词/状态检索与分页，返回各状态计数 |
 | POST | `/api/admin/activities/{id}/approve` | 本校区管理员 | 通过并发布，记录审核轨迹 |
 | POST | `/api/admin/activities/{id}/reject` | 本校区管理员 | `{reason}` 必填，驳回并保留轨迹 |
-| GET | `/api/admin/statistics` | 校区管理员 | 本校区已通过活动的参与统计 |
+| GET | `/api/admin/statistics?from=&to=` | 校区管理员 | 本校区已通过活动的参与统计；`from/to` 为活动开始日期（含端点）；返回每场活动的阶段与汇总 |
 | GET | `/api/admin/users?keyword=&role=&enabled=` | 校区管理员 | 本校区学生与主办方账号列表，可按账号名、角色、启用状态筛选 |
 | POST | `/api/admin/users` | 校区管理员 | `{username,password,role,grade}` 新建本校区学生或主办方账号（角色仅 `STUDENT`/`ORGANIZER`） |
 | PUT | `/api/admin/users/{id}` | 本校区管理员 | `{username,grade,enabled}` 编辑账号名、学生年级、启用状态；不能修改角色/校区，不能管理管理员账号 |
 | POST | `/api/admin/users/{id}/reset-password` | 本校区管理员 | `{password}` 重置口令并使该账号所有会话失效 |
+| GET | `/api/notifications?unreadOnly=&page=&size=` | 所有已登录用户 | 本人站内消息分页、未读筛选与未读数 |
+| GET | `/api/notifications/unread-count` | 所有已登录用户 | 本人未读消息数（顶栏角标轮询） |
+| POST | `/api/notifications/{id}/read` | 所有已登录用户 | 将本人单条消息标为已读；他人消息返回 404 |
+| POST | `/api/notifications/read-all` | 所有已登录用户 | 将本人全部未读消息标为已读 |
 
-状态枚举：活动 `DRAFT / PENDING / APPROVED / REJECTED`；参与 `CONFIRMED / WAITLISTED / CANCELLED / WITHDRAWN / SKIPPED`。动作日志 `REGISTER / WAITLIST_JOIN / CANCEL / WAITLIST_WITHDRAW / PROMOTE / PROMOTE_SKIP`。
+状态枚举：活动 `DRAFT / PENDING / APPROVED / REJECTED`；活动展示阶段 `UPCOMING / ONGOING / ENDED`（由时间推导，不改变审批状态）；参与 `CONFIRMED / WAITLISTED / CANCELLED / WITHDRAWN / SKIPPED`。动作日志 `REGISTER / WAITLIST_JOIN / CANCEL / WAITLIST_WITHDRAW / PROMOTE / PROMOTE_SKIP`。通知类型 `ACTIVITY_APPROVED / ACTIVITY_REJECTED / WAITLIST_PROMOTED / WAITLIST_SKIPPED / ACTIVITY_STARTING_SOON / REGISTRATION_CLOSING_SOON`。
+
+原有数组列表接口（`/api/student/recommendations`、`/api/student/participations`、`/api/organizer/activities`、`/api/admin/activities`、`/api/admin/users`）继续保留；分页页面使用新增的 `/page` 接口，响应中 `items` 为当前页内容、`total` 为符合条件的总数。
 
 ## 关键设计与数据一致性
 
@@ -279,6 +294,10 @@ cd backend
 - **冲突规则**：`[start,end)` 左闭右开，只与其他 `CONFIRMED` 活动比较；`existing.start < new.end AND existing.end > new.start` 即冲突。
 - **CSRF**：`CookieCsrfTokenRepository` + `X-XSRF-TOKEN`；登录使用 `AuthenticationManager` + BCrypt，成功后轮换会话标识并保存 `SecurityContext`；无状态 API 也受角色 URL 边界保护，另在服务层校验对象归属/校区范围。
 - **安全基线**：只开放必要静态资源和 `/api`；`/api/**` 未匹配路径默认拒绝；MyBatis 未使用，所有 SQL 参数化；输入在服务层做存在性和业务范围校验；错误不回显堆栈；真实密钥仅环境变量。生产需再按部署说明启用 HTTPS Cookie。
+- **版本化迁移**：数据库结构由 Flyway 管理（`V1__initial_schema.sql` 为原 11 张表基线，`V2__notifications_and_activity_location.sql` 增加活动地点/咨询方式与 `notification` 表）；新库首次启动按顺序建表，旧库自动基线后升级，不再执行旧的 `schema.sql`。
+- **通知与提醒**：审核/递补事件通知与业务状态在同一事务提交；提醒扫描在独立事务中运行，`notification` 表的 `dedupe_key` 唯一约束防止重复提醒。提醒只面向已有参与记录的用户（已确认活动的临近开始提醒、候补中活动的报名截止提醒），不做邮件/短信/微信推送。定时任务按当前单实例部署设计，`APP_REMINDERS_ENABLED=false` 可仅关闭扫描。
+- **检索与分页**：推荐先按固有评分规则生成完整排序，再做关键词、校区、标签、日期、范围过滤和分页，分数口径不变；主办方/管理员活动列表使用 SQL 条件与 `LIMIT/OFFSET` 分页；每页大小限制为 1–50，关键词最长 50 字。
+- **活动阶段**：`UPCOMING / ONGOING / ENDED` 由 `start_at`、`end_at` 与当前时钟推导，仅作为展示与筛选依据，不新增审批状态，也不改变“通过后字段锁定”的规则。
 
 ### 筛选条件与计划书的细微差异
 
@@ -288,6 +307,8 @@ cd backend
 - **“有效报名总数 ÷ 总容量”汇总**：校区级使用率按容量加权，不平均活动百分比；仅统计本校区已通过活动。
 - **推荐只读当前学生档案**：学生只能改兴趣与空闲时段，年级/校区只由数据库档案决定，接口不接受前端传入身份或角色。
 - **报名截止后界面不再提供可写动作**：即使此前已确认或候补，推荐项也显示“报名已截止”，仅保留状态展示，不再显示可点击的取消/退出按钮；对应后端写入同样拒绝。
+- **统计时间范围**：`from`/`to` 按活动开始日期（含端点）过滤；不传时保持原有“本校区全部已通过活动”的口径。待审核数量仍按本校区全部待审核活动显示。
+- **通知与提醒边界**：通知是站内消息，不会发送到校外；提醒扫描默认每 5 分钟一次、窗口 24 小时，只提醒已确认/候补中的学生，不会提醒尚未报名的学生。
 
 ## 部署说明
 
@@ -300,28 +321,28 @@ cd backend
 3. WAR 必须以 `ROOT.war` 部署到 `/opt/tomcat/webapps`，由 Tomcat 提供根上下文；浏览器里的 `/api`、`/assets` 和 `/favicon.svg` 都依赖根路径。
 4. 在 `/etc/campus-event/app.env` 配置数据库连接、首次演示口令和 `SESSION_COOKIE_SECURE`；该文件权限设为 `640 root:tomcat`。JVM 建议 `-Xms128m -Xmx384m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=96m -Duser.timezone=Asia/Shanghai`。
 5. 课程临时演示可让 Tomcat 直接监听公网 `8080`（`SESSION_COOKIE_SECURE=false`）；没有域名时，也可让 Tomcat 仅监听 `127.0.0.1:8080`，由 Nginx 的 80 端口提供临时 HTTP 访问。正式公网访问应由 Nginx 终止 TLS 并反代，同时设 `SESSION_COOKIE_SECURE=true`。MySQL 3306 始终不对公网开放。
-6. 每次发版保留上一个 WAR 以便回滚；`mysqldump` 备份业务库并至少下载一份到本地；上线前使用虚构演示数据。
+6. 每次发版保留上一个 WAR 以便回滚；升级前先备份；应用启动时 Flyway 会自动执行新版本迁移脚本（本次 V2 需要 `ALTER`、`CREATE`、`INDEX` 权限）。`mysqldump` 备份业务库并至少下载一份到本地；上线前使用虚构演示数据。
 7. 2 GB 机器的资源校准、停止加压实线、备份恢复与测试方法见计划书第五、六章。项目已在开发机和一台 Ubuntu 22.04 云服务器（Tomcat 10.1.63 + MySQL 8.0.46）上完成 WAR 部署与公网 HTTP 登录验证；域名 HTTPS、ICP 备案和正式容量测试仍需按实际情况完成。
 
 ## 初版边界
 
-**已完成 P0**：三类角色完整界面与后端权限、活动全生命周期、可解释推荐、偏好设置、并发安全的报名/取消、候补队列、事务内复核递补、跳过原因、审计日志、名单、统计、账号与用户管理（本校区学生/主办方账号的新建、编辑、启停用、重置口令及全员自助改密）、WAR 交付与外部 Tomcat 10.1 部署、自动建表与演示数据、自动化测试。
+**已完成 P0**：三类角色完整界面与后端权限、活动全生命周期、可解释推荐、偏好设置、并发安全的报名/取消、候补队列、事务内复核递补、跳过原因、审计日志、名单、统计、账号与用户管理（本校区学生/主办方账号的新建、编辑、启停用、重置口令及全员自助改密）、活动地点与咨询方式、站内通知与提醒、列表检索筛选分页、活动阶段与统计时间范围、WAR 交付与外部 Tomcat 10.1 部署、Flyway 数据库迁移与演示数据、自动化测试。
 
 **暂未实现或不在本初版范围**：
 
-- 无在线支付、签到、通知推送、统一身份认证、多场次/多轮会签、选座、导出、图表大屏；未引入 Redis、消息队列、微服务、容器编排。
+- 无在线支付、签到、统一身份认证、多场次/多轮会签、选座、导出、图表大屏；已实现站内通知，但不做邮件/短信/微信等外部推送；未引入 Redis、消息队列、微服务、容器编排。
 - 推荐权重固定为 50/20/30，未提供后台调权界面。
 - 后端选型为 **Spring Boot 3.5.16**，而非计划书的 4.x。原因是本机缓存、JDK 17 环境中已先验证 3.5.x 的 Spring Security/JDBC 兼容性，优先保证初版可构建可运行；升级到 4.x 需要单列任务回归，不影响当前业务流程与接口语义。
 - 无公开注册入口，也未做找回密码/邮箱或短信验证；校区管理员只能维护本校区的学生与主办方账号，不能创建或停用管理员账号，也不能在后台修改账号的角色或所属校区。演示数据仍由初始化脚本写入。
 - 纯单元测试只覆盖推荐计算核心；未做浏览器端自动化进入仓库测试套件（一次性 Chrome 走查见截图与报告）、未做 k6/JMeter 生产压测，不宣称具体并发容量上限。
-- 已在开发机（独立 MySQL 8.0.45 + JDK 17）上完成 18 项测试和无头 Chrome 走查，并在 Ubuntu 22.04 云服务器上完成外部 Tomcat 10.1.63 + MySQL 8.0.46 的 WAR 部署、健康检查、公网登录与受保护接口验证；实际 `.top` 域名备案接入、HTTPS 和正式压力测试尚未完成。
+- 已在开发机（独立 MySQL 8.0.45 + JDK 17）上完成 22 项测试和无头 Chrome 走查，并在 Ubuntu 22.04 云服务器上完成外部 Tomcat 10.1.63 + MySQL 8.0.46 的 WAR 部署、健康检查、公网登录与受保护接口验证；实际 `.top` 域名备案接入、HTTPS 和正式压力测试尚未完成。
 
 ## 后续建议
 
 1. 先部署到目标服务器并按计划书 D8 做 2/5/10 会话小规模冒烟与整机内存实测，再决定答辩环境。
 2. 补充校区与兴趣标签字典维护、活动取消/改期等需要新状态机或新权限的功能前，先为它们写清规则与交集测试；不要在现有“通过后锁定”路径上直接加旁路。
 3. 把浏览器走查脚本整理进独立 e2e 目录；在真实域名后增加自动续期监控、备份定时任务与错误告警。
-4. 若后续确需升级 Spring Boot 4.x，另开分支升级依赖并跑完整 18 项测试与界面走查，不同时改业务规则。
+4. 若后续确需升级 Spring Boot 4.x，另开分支升级依赖并跑完整 22 项测试与界面走查，不同时改业务规则。
 
 ---
 

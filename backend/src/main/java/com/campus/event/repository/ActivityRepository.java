@@ -14,8 +14,10 @@ import org.springframework.stereotype.Repository;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Repository
@@ -23,7 +25,8 @@ public class ActivityRepository {
 
     private static final String SELECT_ACTIVITY = """
             SELECT a.id, a.organizer_id, o.username AS organizer_name, a.campus_id, c.name AS campus_name,
-                   a.title, a.description, a.start_at, a.end_at, a.reg_start_at, a.reg_end_at,
+                   a.title, a.description, a.location, a.contact, a.start_at, a.end_at,
+                   a.reg_start_at, a.reg_end_at,
                    a.capacity, a.grade_min, a.grade_max, a.status, a.reject_reason, a.reviewed_by,
                    a.reviewed_at, a.created_at
             FROM activity a
@@ -39,6 +42,8 @@ public class ActivityRepository {
             rs.getString("campus_name"),
             rs.getString("title"),
             rs.getString("description"),
+            rs.getString("location"),
+            rs.getString("contact"),
             rs.getTimestamp("start_at").toLocalDateTime(),
             rs.getTimestamp("end_at").toLocalDateTime(),
             rs.getTimestamp("reg_start_at").toLocalDateTime(),
@@ -76,6 +81,41 @@ public class ActivityRepository {
                 ACTIVITY_MAPPER, organizerId);
     }
 
+    public List<Activity> searchByOrganizer(long organizerId, String keyword, ActivityStatus status,
+                                            int limit, int offset) {
+        StringBuilder sql = new StringBuilder(SELECT_ACTIVITY + " WHERE a.organizer_id = ?");
+        List<Object> args = new ArrayList<>();
+        args.add(organizerId);
+        appendKeywordAndStatus(sql, args, keyword, status);
+        sql.append(" ORDER BY a.created_at DESC, a.id DESC LIMIT ? OFFSET ?");
+        args.add(limit);
+        args.add(offset);
+        return jdbc.query(sql.toString(), ACTIVITY_MAPPER, args.toArray());
+    }
+
+    public long countByOrganizer(long organizerId, String keyword, ActivityStatus status) {
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM activity a WHERE a.organizer_id = ?");
+        List<Object> args = new ArrayList<>();
+        args.add(organizerId);
+        appendKeywordAndStatus(sql, args, keyword, status);
+        Long count = jdbc.queryForObject(sql.toString(), Long.class, args.toArray());
+        return count == null ? 0 : count;
+    }
+
+    public Map<String, Long> countByOrganizerGrouped(long organizerId, String keyword) {
+        StringBuilder sql = new StringBuilder(
+                "SELECT a.status AS status, COUNT(*) AS cnt FROM activity a WHERE a.organizer_id = ?");
+        List<Object> args = new ArrayList<>();
+        args.add(organizerId);
+        appendKeywordOnly(sql, args, keyword);
+        sql.append(" GROUP BY a.status");
+        Map<String, Long> result = new java.util.LinkedHashMap<>();
+        jdbc.query(sql.toString(), args.toArray(), rs -> {
+            result.put(rs.getString("status"), rs.getLong("cnt"));
+        });
+        return result;
+    }
+
     public List<Activity> findByCampus(long campusId, ActivityStatus status) {
         if (status == null) {
             return jdbc.query(SELECT_ACTIVITY + """
@@ -89,6 +129,42 @@ public class ActivityRepository {
                 """, ACTIVITY_MAPPER, campusId, status.name());
     }
 
+    public List<Activity> searchByCampus(long campusId, String keyword, ActivityStatus status,
+                                         int limit, int offset) {
+        StringBuilder sql = new StringBuilder(SELECT_ACTIVITY + " WHERE a.campus_id = ?");
+        List<Object> args = new ArrayList<>();
+        args.add(campusId);
+        appendKeywordAndStatus(sql, args, keyword, status);
+        sql.append(" ORDER BY CASE a.status WHEN 'PENDING' THEN 0 ELSE 1 END, a.created_at DESC, a.id DESC");
+        sql.append(" LIMIT ? OFFSET ?");
+        args.add(limit);
+        args.add(offset);
+        return jdbc.query(sql.toString(), ACTIVITY_MAPPER, args.toArray());
+    }
+
+    public long countByCampus(long campusId, String keyword, ActivityStatus status) {
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM activity a WHERE a.campus_id = ?");
+        List<Object> args = new ArrayList<>();
+        args.add(campusId);
+        appendKeywordAndStatus(sql, args, keyword, status);
+        Long count = jdbc.queryForObject(sql.toString(), Long.class, args.toArray());
+        return count == null ? 0 : count;
+    }
+
+    public Map<String, Long> countByCampusGrouped(long campusId, String keyword) {
+        StringBuilder sql = new StringBuilder(
+                "SELECT a.status AS status, COUNT(*) AS cnt FROM activity a WHERE a.campus_id = ?");
+        List<Object> args = new ArrayList<>();
+        args.add(campusId);
+        appendKeywordOnly(sql, args, keyword);
+        sql.append(" GROUP BY a.status");
+        Map<String, Long> result = new java.util.LinkedHashMap<>();
+        jdbc.query(sql.toString(), args.toArray(), rs -> {
+            result.put(rs.getString("status"), rs.getLong("cnt"));
+        });
+        return result;
+    }
+
     public List<Activity> findApprovedUpcoming(LocalDateTime now) {
         return jdbc.query(SELECT_ACTIVITY + """
                  WHERE a.status = 'APPROVED' AND a.start_at > ?
@@ -100,8 +176,8 @@ public class ActivityRepository {
         String sql = """
                 INSERT INTO activity (organizer_id, campus_id, title, description, start_at, end_at,
                     reg_start_at, reg_end_at, capacity, grade_min, grade_max, status, reject_reason,
-                    reviewed_by, reviewed_at, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    reviewed_by, reviewed_at, created_at, updated_at, location, contact)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
@@ -127,6 +203,8 @@ public class ActivityRepository {
             ps.setObject(15, a.reviewedAt());
             ps.setObject(16, a.createdAt());
             ps.setObject(17, a.createdAt());
+            ps.setString(18, a.location());
+            ps.setString(19, a.contact());
             return ps;
         }, keyHolder);
         return keyHolder.getKey().longValue();
@@ -137,10 +215,10 @@ public class ActivityRepository {
                 UPDATE activity
                 SET title = ?, description = ?, start_at = ?, end_at = ?, reg_start_at = ?, reg_end_at = ?,
                     capacity = ?, grade_min = ?, grade_max = ?, status = 'DRAFT', reject_reason = NULL,
-                    reviewed_by = NULL, reviewed_at = NULL, updated_at = ?
+                    reviewed_by = NULL, reviewed_at = NULL, updated_at = ?, location = ?, contact = ?
                 WHERE id = ?
                 """, a.title(), a.description(), a.startAt(), a.endAt(), a.regStartAt(), a.regEndAt(),
-                a.capacity(), a.gradeMin(), a.gradeMax(), now, a.id());
+                a.capacity(), a.gradeMin(), a.gradeMax(), now, a.location(), a.contact(), a.id());
     }
 
     public void updateStatus(long id, ActivityStatus status, String rejectReason, Long reviewerId,
@@ -209,5 +287,25 @@ public class ActivityRepository {
                 rs.getString("reason"),
                 rs.getTimestamp("created_at").toLocalDateTime()
         ), activityId);
+    }
+
+    private static void appendKeywordAndStatus(StringBuilder sql, List<Object> args,
+                                               String keyword, ActivityStatus status) {
+        if (status != null) {
+            sql.append(" AND a.status = ?");
+            args.add(status.name());
+        }
+        appendKeywordOnly(sql, args, keyword);
+    }
+
+    private static void appendKeywordOnly(StringBuilder sql, List<Object> args, String keyword) {
+        if (keyword == null || keyword.isBlank()) {
+            return;
+        }
+        String kw = keyword.trim();
+        sql.append(" AND (LOCATE(?, a.title) > 0 OR LOCATE(?, a.location) > 0 OR LOCATE(?, a.description) > 0)");
+        args.add(kw);
+        args.add(kw);
+        args.add(kw);
     }
 }

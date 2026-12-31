@@ -11,6 +11,10 @@ app:
   seed:
     enabled: false
   lock-delay-ms: ${TEST_LOCK_DELAY_MS:35}
+  reminders:
+    enabled: true
+    initial-delay-ms: 3600000
+    interval-ms: 3600000
 
 logging:
   level:

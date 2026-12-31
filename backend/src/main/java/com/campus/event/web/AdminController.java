@@ -14,7 +14,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.format.annotation.DateTimeFormat;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 
@@ -44,6 +46,15 @@ public class AdminController {
         return activityService.listForAdmin(actor, parsed);
     }
 
+    @GetMapping("/activities/page")
+    public Views.ActivityPage activitiesPage(@AuthenticationPrincipal UserPrincipal actor,
+                                             @RequestParam(required = false) String keyword,
+                                             @RequestParam(required = false) String status,
+                                             @RequestParam(required = false) Integer page,
+                                             @RequestParam(required = false) Integer size) {
+        return activityService.pageForAdmin(actor, keyword, status, page, size);
+    }
+
     @PostMapping("/activities/{id}/approve")
     public Views.ActivityView approve(@AuthenticationPrincipal UserPrincipal actor, @PathVariable long id) {
         return activityService.approve(actor, id);
@@ -56,7 +67,11 @@ public class AdminController {
     }
 
     @GetMapping("/statistics")
-    public Views.CampusStatistics statistics(@AuthenticationPrincipal UserPrincipal actor) {
-        return statisticsService.statisticsForCampus(actor.getCampusId());
+    public Views.CampusStatistics statistics(@AuthenticationPrincipal UserPrincipal actor,
+                                             @RequestParam(required = false)
+                                             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+                                             @RequestParam(required = false)
+                                             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return statisticsService.statisticsForCampus(actor.getCampusId(), from, to);
     }
 }

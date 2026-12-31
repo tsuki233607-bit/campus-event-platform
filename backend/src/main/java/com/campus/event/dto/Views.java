@@ -8,8 +8,10 @@ import com.campus.event.domain.OperationLog;
 import com.campus.event.domain.Tag;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 public final class Views {
 
@@ -46,6 +48,8 @@ public final class Views {
     public record ActivityRequest(
             String title,
             String description,
+            String location,
+            String contact,
             Long campusId,
             LocalDateTime startAt,
             LocalDateTime endAt,
@@ -73,6 +77,8 @@ public final class Views {
             String campusName,
             String title,
             String description,
+            String location,
+            String contact,
             LocalDateTime startAt,
             LocalDateTime endAt,
             LocalDateTime regStartAt,
@@ -81,6 +87,7 @@ public final class Views {
             int gradeMin,
             int gradeMax,
             ActivityStatus status,
+            String phase,
             String rejectReason,
             LocalDateTime reviewedAt,
             LocalDateTime createdAt,
@@ -90,6 +97,15 @@ public final class Views {
             int waitlistedCount,
             int remaining,
             List<ReviewItem> reviews
+    ) {
+    }
+
+    public record ActivityPage(
+            List<ActivityView> items,
+            long total,
+            int page,
+            int size,
+            Map<String, Long> statusCounts
     ) {
     }
 
@@ -106,6 +122,8 @@ public final class Views {
             long id,
             String title,
             String description,
+            String location,
+            String contact,
             long campusId,
             String campusName,
             String organizerName,
@@ -138,6 +156,17 @@ public final class Views {
     ) {
     }
 
+    public record RecommendationPage(
+            List<RecommendationView> items,
+            long total,
+            int page,
+            int size,
+            long allCount,
+            long availableCount,
+            long mineCount
+    ) {
+    }
+
     public record EnrollmentResult(
             String code,
             String message,
@@ -154,11 +183,14 @@ public final class Views {
             String title,
             String campusName,
             String organizerName,
+            String location,
+            String contact,
             LocalDateTime startAt,
             LocalDateTime endAt,
             LocalDateTime regStartAt,
             LocalDateTime regEndAt,
             int capacity,
+            String phase,
             ParticipationStatus status,
             Long queueTicket,
             LocalDateTime updatedAt,
@@ -166,6 +198,36 @@ public final class Views {
             String latestReasonDetail,
             boolean cancellable,
             boolean withdrawable
+    ) {
+    }
+
+    public record NotificationView(
+            long id,
+            String type,
+            String title,
+            String body,
+            Long activityId,
+            boolean read,
+            LocalDateTime createdAt,
+            LocalDateTime readAt
+    ) {
+    }
+
+    public record NotificationPage(
+            List<NotificationView> items,
+            long total,
+            int page,
+            int size,
+            long unreadCount
+    ) {
+    }
+
+    public record ParticipationPage(
+            List<ParticipationView> items,
+            long total,
+            int page,
+            int size,
+            Map<String, Long> counts
     ) {
     }
 
@@ -190,6 +252,7 @@ public final class Views {
             long activityId,
             String title,
             LocalDateTime startAt,
+            String phase,
             int capacity,
             int confirmed,
             int waitlisted,
@@ -213,7 +276,9 @@ public final class Views {
             int withdrawnTotal,
             int skippedTotal,
             BigDecimal usageRate,
-            List<ActivityStatRow> activities
+            List<ActivityStatRow> activities,
+            LocalDate from,
+            LocalDate to
     ) {
     }
 

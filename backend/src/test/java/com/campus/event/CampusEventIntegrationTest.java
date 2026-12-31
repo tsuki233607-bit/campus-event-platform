@@ -2,6 +2,7 @@ package com.campus.event;
 
 import com.campus.event.support.ApiResponse;
 import com.campus.event.support.ApiSession;
+import com.campus.event.service.NotificationService;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -81,12 +82,15 @@ class CampusEventIntegrationTest {
     @Autowired
     PasswordEncoder passwordEncoder;
 
+    @Autowired
+    NotificationService notificationService;
+
     @LocalServerPort
     int port;
 
     @BeforeEach
     void resetDatabaseAndFixtures() {
-        for (String table : List.of("operation_log", "activity_review", "participation",
+        for (String table : List.of("notification", "operation_log", "activity_review", "participation",
                 "activity_allowed_campus", "activity_tag", "activity", "availability",
                 "student_interest", "app_user", "interest_tag", "campus")) {
             jdbc.update("DELETE FROM " + table);
@@ -812,6 +816,227 @@ class CampusEventIntegrationTest {
     }
 
     // ------------------------------------------------------------------
+    // Activity information, notifications, search and statistics filters
+    // ------------------------------------------------------------------
+
+    @Test
+    void activityLocationContactNotificationsAndStatisticsRange() {
+        ApiSession organizer = api().loggedIn("organizer_zhou", PASSWORD);
+        ApiSession admin = api().loggedIn("admin_main", PASSWORD);
+        ApiSession student = api().loggedIn("student1", PASSWORD);
+        LocalDateTime start = NOW.plusDays(2);
+
+        Map<String, Object> missingLocation = activityPayload("缺少地点的活动", start, start.plusHours(2), 5,
+                List.of(1L), List.of(1L));
+        missingLocation.remove("location");
+        assertEquals(400, organizer.post("/api/organizer/activities", missingLocation).status());
+
+        Map<String, Object> payload = activityPayload("带地点的新活动", start, start.plusHours(2), 5,
+                List.of(1L), List.of(1L));
+        payload.put("location", "主校区 · 科学馆 101");
+        payload.put("contact", "李老师 · li@campus.example");
+        ApiResponse created = organizer.post("/api/organizer/activities", payload);
+        assertEquals(201, created.status(), created.body().toString());
+        long id = created.body().path("id").asLong();
+        assertEquals("主校区 · 科学馆 101", created.body().path("location").asText());
+        assertEquals("李老师 · li@campus.example", created.body().path("contact").asText());
+        assertEquals("UPCOMING", created.body().path("phase").asText());
+
+        assertEquals(200, organizer.post("/api/organizer/activities/" + id + "/submit").status());
+        ApiResponse approved = admin.post("/api/admin/activities/" + id + "/approve");
+        assertEquals(200, approved.status(), approved.body().toString());
+
+        Map<String, Object> payload2 = activityPayload("第二个带地点的活动", start.plusHours(4), start.plusHours(5), 5,
+                List.of(1L), List.of(1L));
+        payload2.put("location", "主校区 · 第二报告厅");
+        payload2.put("contact", "王老师 · wang@campus.example");
+        long id2 = organizer.post("/api/organizer/activities", payload2).body().path("id").asLong();
+        assertEquals(200, organizer.post("/api/organizer/activities/" + id2 + "/submit").status());
+        assertEquals(200, admin.post("/api/admin/activities/" + id2 + "/approve").status());
+
+        JsonNode firstPage = organizer.get("/api/notifications?page=1&size=1").body();
+        assertEquals(2, firstPage.path("total").asInt());
+        assertEquals(1, firstPage.path("items").size());
+        assertEquals(2, firstPage.path("unreadCount").asInt());
+        assertEquals("ACTIVITY_APPROVED", firstPage.path("items").get(0).path("type").asText());
+        assertEquals(id2, firstPage.path("items").get(0).path("activityId").asLong());
+        long notificationId = firstPage.path("items").get(0).path("id").asLong();
+
+        assertEquals(404, student.post("/api/notifications/" + notificationId + "/read").status());
+        assertEquals(200, organizer.post("/api/notifications/" + notificationId + "/read").status());
+        assertEquals(1, organizer.get("/api/notifications/unread-count").body().path("count").asInt());
+        assertEquals(200, organizer.post("/api/notifications/read-all").status());
+        assertEquals(0, organizer.get("/api/notifications/unread-count").body().path("count").asInt());
+        assertEquals(0, organizer.get("/api/notifications?unreadOnly=true").body().path("total").asInt());
+
+        long endedId = insertActivity(ORGANIZER_MAIN, 1, "已结束的历史活动", NOW.minusHours(3), NOW.minusHours(1),
+                10, 1, 4, "APPROVED", List.of(), List.of(1L));
+        long ongoingId = insertActivity(ORGANIZER_MAIN, 1, "正在进行的活动", NOW.minusMinutes(10), NOW.plusMinutes(50),
+                10, 1, 4, "APPROVED", List.of(), List.of(1L));
+        assertTrue(endedId > 0 && ongoingId > 0);
+
+        JsonNode endedPage = admin.get("/api/admin/activities/page?keyword=已结束").body();
+        assertEquals(1, endedPage.path("total").asInt());
+        assertEquals("ENDED", endedPage.path("items").get(0).path("phase").asText());
+        assertEquals("ONGOING", admin.get("/api/admin/activities/page?keyword=正在进行").body()
+                .path("items").get(0).path("phase").asText());
+
+        assertEquals(4, admin.get("/api/admin/statistics").body().path("approvedActivityCount").asInt());
+        JsonNode dayStats = admin.get("/api/admin/statistics?from=2026-12-27&to=2026-12-27").body();
+        assertEquals(2, dayStats.path("approvedActivityCount").asInt());
+        assertEquals("2026-12-27", dayStats.path("from").asText());
+        assertEquals("2026-12-27", dayStats.path("to").asText());
+        assertEquals("ONGOING", dayStats.path("activities").get(0).path("phase").asText());
+        assertEquals(400, admin.get("/api/admin/statistics?from=2026-12-28&to=2026-12-27").status());
+
+        JsonNode orgPage = organizer.get("/api/organizer/activities/page?keyword=带地点&page=1&size=1").body();
+        assertEquals(2, orgPage.path("total").asInt());
+        assertEquals(1, orgPage.path("items").size());
+        assertEquals(2, orgPage.path("statusCounts").path("APPROVED").asInt());
+        assertEquals(403, student.get("/api/organizer/activities/page").status());
+    }
+
+    @Test
+    void waitlistSkipAndPromotionCreateNotifications() {
+        ApiSession s1 = api().loggedIn("student1", PASSWORD);
+        ApiSession s2 = api().loggedIn("student2", PASSWORD);
+        ApiSession s3 = api().loggedIn("student3", PASSWORD);
+        long activity = insertActivity(ORGANIZER_MAIN, 1, "候补通知主活动", NOW.plusHours(2), NOW.plusHours(4),
+                1, 1, 4, "APPROVED", List.of(), List.of(1L));
+        long conflict = insertActivity(ORGANIZER_MAIN, 1, "冲突活动", NOW.plusHours(2), NOW.plusHours(3),
+                10, 1, 4, "APPROVED", List.of(), List.of(1L));
+        assertEquals("REGISTERED", s1.post("/api/student/activities/" + activity + "/register").code());
+        assertEquals("WAITLISTED", s2.post("/api/student/activities/" + activity + "/waitlist").code());
+        assertEquals("REGISTERED", s2.post("/api/student/activities/" + conflict + "/register").code());
+        assertEquals("WAITLISTED", s3.post("/api/student/activities/" + activity + "/waitlist").code());
+        assertEquals("CANCELLED", s1.delete("/api/student/activities/" + activity + "/registration").code());
+        assertEquals("SKIPPED", participationStatus(activity, STUDENT2));
+        assertEquals("CONFIRMED", participationStatus(activity, STUDENT3));
+
+        JsonNode skipped = s2.get("/api/notifications").body();
+        assertEquals(1, skipped.path("total").asInt());
+        assertEquals("WAITLIST_SKIPPED", skipped.path("items").get(0).path("type").asText());
+        assertTrue(skipped.path("items").get(0).path("body").asText().contains("冲突活动"));
+        assertTrue(skipped.path("items").get(0).path("body").asText().contains("时间冲突"));
+
+        JsonNode promoted = s3.get("/api/notifications").body();
+        assertEquals(1, promoted.path("total").asInt());
+        assertEquals("WAITLIST_PROMOTED", promoted.path("items").get(0).path("type").asText());
+        assertEquals("候补递补成功", promoted.path("items").get(0).path("title").asText());
+        assertTrue(promoted.path("items").get(0).path("body").asText().contains("候补通知主活动"));
+        assertEquals(0, s1.get("/api/notifications").body().path("total").asInt());
+    }
+
+    @Test
+    void recommendationSearchSortPageAndListFiltersWork() {
+        setInterests(STUDENT1, 1L, 2L, 3L);
+        long a1 = insertActivity(ORGANIZER_MAIN, 1, "检索·人工智能入门", NOW.plusDays(2), NOW.plusDays(2).plusHours(2),
+                10, 1, 4, "APPROVED", List.of(2L), List.of(1L, 2L));
+        long a2 = insertActivity(ORGANIZER_MAIN, 1, "检索·音乐赏析", NOW.plusDays(3), NOW.plusDays(3).plusHours(2),
+                10, 1, 4, "APPROVED", List.of(4L), List.of(1L));
+        long a3 = insertActivity(ORGANIZER_EAST, 2, "检索·东校区编程角", NOW.plusDays(4), NOW.plusDays(4).plusHours(2),
+                10, 1, 4, "APPROVED", List.of(1L), List.of(2L));
+        long a4 = insertActivity(ORGANIZER_MAIN, 1, "检索·综合实践", NOW.plusDays(1), NOW.plusDays(1).plusHours(2),
+                10, 1, 4, "APPROVED", List.of(1L, 2L), List.of(1L, 2L));
+        long a5 = insertActivity(ORGANIZER_MAIN, 1, "检索·学术写作", NOW.plusDays(5), NOW.plusDays(5).plusHours(2),
+                10, 1, 4, "APPROVED", List.of(3L), List.of(1L));
+        ApiSession student = api().loggedIn("student1", PASSWORD);
+        ApiSession admin = api().loggedIn("admin_main", PASSWORD);
+        ApiSession eastAdmin = api().loggedIn("admin_east", PASSWORD);
+
+        JsonNode first = student.get(
+                "/api/student/recommendations/page?keyword=检索&campusId=1&sort=start&page=1&size=2").body();
+        assertEquals(4, first.path("total").asInt());
+        assertEquals(5, first.path("allCount").asInt());
+        assertEquals(4, first.path("availableCount").asInt());
+        assertEquals(2, first.path("items").size());
+        assertEquals(a4, first.path("items").get(0).path("id").asLong());
+        assertEquals(a1, first.path("items").get(1).path("id").asLong());
+        assertEquals("测试场地 · 报告厅", first.path("items").get(0).path("location").asText());
+
+        JsonNode second = student.get(
+                "/api/student/recommendations/page?keyword=检索&campusId=1&sort=start&page=2&size=2").body();
+        assertEquals(a2, second.path("items").get(0).path("id").asLong());
+        assertEquals(a5, second.path("items").get(1).path("id").asLong());
+
+        JsonNode tagged = student.get(
+                "/api/student/recommendations/page?keyword=检索&tagId=2&sort=start").body();
+        assertEquals(2, tagged.path("total").asInt());
+        assertEquals(a4, tagged.path("items").get(0).path("id").asLong());
+        assertEquals(a1, tagged.path("items").get(1).path("id").asLong());
+
+        JsonNode campusTwo = student.get("/api/student/recommendations/page?keyword=检索&campusId=2").body();
+        assertEquals(1, campusTwo.path("total").asInt());
+        assertEquals(a3, campusTwo.path("items").get(0).path("id").asLong());
+
+        JsonNode byDate = student.get(
+                "/api/student/recommendations/page?keyword=检索&dateFrom=2026-12-28&dateTo=2026-12-28").body();
+        assertEquals(1, byDate.path("total").asInt());
+        assertEquals(a4, byDate.path("items").get(0).path("id").asLong());
+
+        assertEquals(200, student.post("/api/student/activities/" + a1 + "/register").status());
+        JsonNode mine = student.get("/api/student/recommendations/page?scope=mine").body();
+        assertEquals(1, mine.path("total").asInt());
+        assertEquals(a1, mine.path("items").get(0).path("id").asLong());
+        assertEquals(1, mine.path("mineCount").asInt());
+        assertEquals(3, mine.path("availableCount").asInt());
+        JsonNode open = student.get("/api/student/recommendations/page?scope=open").body();
+        assertEquals(3, open.path("total").asInt());
+        assertEquals(5, student.get("/api/student/recommendations/page").body().path("total").asInt());
+        assertEquals(400, student.get("/api/student/recommendations/page?sort=bad").status());
+        assertEquals(400, student.get(
+                "/api/student/recommendations/page?dateFrom=2026-12-29&dateTo=2026-12-28").status());
+
+        JsonNode participationPage = student.get(
+                "/api/student/participations/page?tab=confirmed&page=1&size=1").body();
+        assertEquals(1, participationPage.path("total").asInt());
+        assertEquals(1, participationPage.path("counts").path("confirmed").asInt());
+        assertEquals(1, participationPage.path("counts").path("all").asInt());
+        assertEquals(a1, participationPage.path("items").get(0).path("activityId").asLong());
+        assertEquals("测试场地 · 报告厅", participationPage.path("items").get(0).path("location").asText());
+
+        JsonNode orgPage = api().loggedIn("organizer_zhou", PASSWORD)
+                .get("/api/organizer/activities/page?keyword=检索&page=1&size=2").body();
+        assertEquals(4, orgPage.path("total").asInt());
+        assertEquals(2, orgPage.path("items").size());
+        assertEquals(4, orgPage.path("statusCounts").path("APPROVED").asInt());
+        assertEquals(0, api().loggedIn("organizer_zhou", PASSWORD)
+                .get("/api/organizer/activities/page?keyword=检索&status=DRAFT").body().path("total").asInt());
+
+        JsonNode adminPage = admin.get("/api/admin/activities/page?keyword=检索&page=1&size=3").body();
+        assertEquals(4, adminPage.path("total").asInt());
+        assertEquals(3, adminPage.path("items").size());
+        assertEquals(4, adminPage.path("statusCounts").path("APPROVED").asInt());
+        assertEquals(1, eastAdmin.get("/api/admin/activities/page?keyword=检索").body().path("total").asInt());
+        assertEquals(403, student.get("/api/admin/activities/page").status());
+        assertEquals(403, student.get("/api/organizer/activities/page").status());
+    }
+
+    @Test
+    void reminderScanIsIdempotentAndTargetsConfirmedAndWaitlistedStudents() {
+        ApiSession s1 = api().loggedIn("student1", PASSWORD);
+        ApiSession s2 = api().loggedIn("student2", PASSWORD);
+        long activity = insertActivity(ORGANIZER_MAIN, 1, "即将开始的活动", NOW.plusHours(2), NOW.plusHours(4),
+                1, 1, 4, "APPROVED", List.of(), List.of(1L));
+        assertEquals("REGISTERED", s1.post("/api/student/activities/" + activity + "/register").code());
+        assertEquals("WAITLISTED", s2.post("/api/student/activities/" + activity + "/waitlist").code());
+
+        notificationService.sendDueReminders();
+        notificationService.sendDueReminders();
+
+        JsonNode s1Notes = s1.get("/api/notifications?size=20").body();
+        assertEquals(1, s1Notes.path("total").asInt());
+        assertEquals("ACTIVITY_STARTING_SOON", s1Notes.path("items").get(0).path("type").asText());
+        JsonNode s2Notes = s2.get("/api/notifications?size=20").body();
+        assertEquals(1, s2Notes.path("total").asInt());
+        assertEquals("REGISTRATION_CLOSING_SOON", s2Notes.path("items").get(0).path("type").asText());
+        assertTrue(s2Notes.path("items").get(0).path("body").asText().contains("即将开始的活动"));
+        Integer reminders = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM notification WHERE dedupe_key = ?", Integer.class, "START:" + activity);
+        assertEquals(1, reminders);
+    }
+
+    // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
 
@@ -830,6 +1055,8 @@ class CampusEventIntegrationTest {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("title", title);
         payload.put("description", "这是用于端到端测试的活动说明，包含完整的参与信息。");
+        payload.put("location", "主校区 · 测试报告厅");
+        payload.put("contact", "测试联系人 · test@campus.example");
         payload.put("campusId", campusId);
         payload.put("startAt", API_TIME.format(start));
         payload.put("endAt", API_TIME.format(end));
@@ -860,8 +1087,8 @@ class CampusEventIntegrationTest {
         String sql = """
                 INSERT INTO activity (organizer_id, campus_id, title, description, start_at, end_at,
                     reg_start_at, reg_end_at, capacity, grade_min, grade_max, status, reject_reason,
-                    reviewed_by, reviewed_at, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    reviewed_by, reviewed_at, created_at, updated_at, location, contact)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
@@ -887,6 +1114,8 @@ class CampusEventIntegrationTest {
             ps.setObject(15, reviewedAt);
             ps.setObject(16, NOW.minusDays(1));
             ps.setObject(17, NOW);
+            ps.setString(18, "测试场地 · 报告厅");
+            ps.setString(19, "测试联系人 · test@campus.example");
             return ps;
         }, keyHolder);
         long id = keyHolder.getKey().longValue();

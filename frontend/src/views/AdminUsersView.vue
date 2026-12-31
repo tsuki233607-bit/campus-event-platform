@@ -64,7 +64,7 @@
         <el-button v-if="hasFilters" plain @click="clearFilters">清除筛选</el-button>
         <el-button v-else type="primary" plain @click="openCreate">新建账号</el-button>
       </div>
-      <el-table v-else v-loading="loading" :data="users" class="users-table">
+      <el-table v-else v-loading="loading" :data="pagedUsers" class="users-table">
         <el-table-column label="账号" min-width="170">
           <template #default="{ row }">
             <div class="user-cell">
@@ -122,6 +122,17 @@
           </template>
         </el-table-column>
       </el-table>
+
+      <div v-if="users.length > pageSize" class="pagination-wrap">
+        <el-pagination
+          background
+          layout="prev, pager, next, total"
+          :total="users.length"
+          :page-size="pageSize"
+          :current-page="page"
+          @current-change="page = $event"
+        />
+      </div>
 
       <p class="table-footnote">
         <el-icon><InfoFilled /></el-icon>
@@ -272,6 +283,8 @@ const keyword = ref('')
 const roleFilter = ref<'' | ManageableRole>('')
 const statusFilter = ref<'' | 'enabled' | 'disabled'>('')
 const rowBusy = ref<number | null>(null)
+const page = ref(1)
+const pageSize = 10
 
 let requestSeq = 0
 let keywordTimer: number | undefined
@@ -284,6 +297,10 @@ const counts = computed(() => ({
   students: users.value.filter((user) => user.role === 'STUDENT').length,
   organizers: users.value.filter((user) => user.role === 'ORGANIZER').length,
 }))
+const pagedUsers = computed(() => {
+  const start = (page.value - 1) * pageSize
+  return users.value.slice(start, start + pageSize)
+})
 
 async function load() {
   const seq = ++requestSeq
@@ -296,7 +313,11 @@ async function load() {
     if (roleFilter.value) params.role = roleFilter.value
     if (statusFilter.value) params.enabled = statusFilter.value === 'enabled' ? 'true' : 'false'
     const { data } = await http.get<ManagedUser[]>('/admin/users', { params })
-    if (seq === requestSeq) users.value = data
+    if (seq === requestSeq) {
+      users.value = data
+      const maxPage = Math.max(1, Math.ceil(data.length / pageSize))
+      if (page.value > maxPage) page.value = maxPage
+    }
   } catch (error) {
     if (seq === requestSeq) {
       users.value = []
@@ -314,12 +335,14 @@ function clearFilters() {
 }
 
 watch([roleFilter, statusFilter], () => {
+  page.value = 1
   void load()
 })
 
 watch(keyword, () => {
   window.clearTimeout(keywordTimer)
   keywordTimer = window.setTimeout(() => {
+    page.value = 1
     void load()
   }, 300)
 })
@@ -740,5 +763,11 @@ async function toggleEnabled(user: ManagedUser) {
     flex: 1;
     min-width: 120px;
   }
+}
+
+.pagination-wrap {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
 }
 </style>

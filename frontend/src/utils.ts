@@ -1,5 +1,8 @@
 import dayjs from 'dayjs'
+import 'dayjs/locale/zh-cn'
 import type { ActivityStatus, ParticipationStatus } from './types'
+
+dayjs.locale('zh-cn')
 
 export function fmtDateTime(value?: string): string {
   if (!value) return '—'
@@ -29,6 +32,12 @@ export const activityStatusMeta: Record<ActivityStatus, { label: string; type: '
   PENDING: { label: '待审核', type: 'warning' },
   APPROVED: { label: '已通过', type: 'success' },
   REJECTED: { label: '已驳回', type: 'danger' },
+}
+
+export const phaseMeta: Record<string, { label: string; type: 'info' | 'warning' | 'success' | 'danger' }> = {
+  UPCOMING: { label: '未开始', type: 'info' },
+  ONGOING: { label: '进行中', type: 'warning' },
+  ENDED: { label: '已结束', type: 'info' },
 }
 
 export const participationStatusMeta: Record<ParticipationStatus, { label: string; type: 'info' | 'warning' | 'success' | 'danger' }> = {

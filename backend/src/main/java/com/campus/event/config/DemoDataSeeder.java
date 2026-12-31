@@ -149,6 +149,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         LocalDateTime aiStart = today.plusDays(3).atTime(19, 0);
         long aiId = insertActivity(users.get("organizer_zhou"), mainId, "AI 应用实践讲座",
                 "邀请一线工程师分享大模型在真实产品中的落地案例。从提示设计、知识库到效果评估，带你把课堂上的兴趣变成可动手的项目思路。",
+                "主校区 · 图书馆报告厅", "周老师 · 校内邮箱 zhou@campus.example",
                 aiStart, aiStart.plusMinutes(90), regStart, aiStart.minusHours(2), 3, 1, 4,
                 "APPROVED", null, users.get("admin_main"), List.of("编程", "人工智能"), mainBoth, tagIds, campusIds, now);
         seedReviews(aiId, users.get("organizer_zhou"), users.get("admin_main"), "APPROVED", null, now);
@@ -156,6 +157,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         LocalDateTime musicStart = today.plusDays(4).atTime(19, 0);
         long musicId = insertActivity(users.get("organizer_zhou"), mainId, "校园音乐夜",
                 "在晚风里听一场属于同学们的音乐会。乐队、民谣与即兴合唱轮番登场，带上你的好心情，也欢迎带着乐器来加入。",
+                "主校区 · 大学生活动中心剧场", "周老师 · 校内邮箱 zhou@campus.example",
                 musicStart, musicStart.plusHours(2), regStart, musicStart.minusHours(2), 30, 1, 4,
                 "APPROVED", null, users.get("admin_main"), List.of("音乐", "运动"), mainBoth, tagIds, campusIds, now);
         seedReviews(musicId, users.get("organizer_zhou"), users.get("admin_main"), "APPROVED", null, now);
@@ -163,6 +165,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         LocalDateTime volunteerStart = today.plusDays(5).atTime(14, 0);
         long volunteerId = insertActivity(users.get("organizer_lin"), eastId, "志愿服务工作坊",
                 "围绕社区陪伴与公益项目设计开展体验式培训，完成工作坊的同学将获得校园志愿服务时长记录。",
+                "东校区 · 学生活动中心 201", "林老师 · 校内邮箱 lin@campus.example",
                 volunteerStart, volunteerStart.plusHours(2), regStart, volunteerStart.minusHours(2), 20, 1, 4,
                 "APPROVED", null, users.get("admin_east"), List.of("志愿"), eastOnly, tagIds, campusIds, now);
         seedReviews(volunteerId, users.get("organizer_lin"), users.get("admin_east"), "APPROVED", null, now);
@@ -170,6 +173,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         LocalDateTime contestStart = today.plusDays(5).atTime(14, 0);
         long contestId = insertActivity(users.get("organizer_zhou"), mainId, "算法竞赛校内选拔",
                 "个人赛，现场完成三道算法与数据结构题目。名额仅 1 席，提交成功即锁定资格，适合作为现场演示“最后一席”的活动。",
+                "主校区 · 信息楼机房 305", "周老师 · 校内邮箱 zhou@campus.example",
                 contestStart, contestStart.plusHours(2), regStart, contestStart.minusHours(2), 1, 1, 4,
                 "APPROVED", null, users.get("admin_main"), List.of("编程", "人工智能"), mainBoth, tagIds, campusIds, now);
         seedReviews(contestId, users.get("organizer_zhou"), users.get("admin_main"), "APPROVED", null, now);
@@ -177,6 +181,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         LocalDateTime robotStart = today.plusDays(5).atTime(14, 30);
         long robotId = insertActivity(users.get("organizer_zhou"), mainId, "机器人创新沙龙",
                 "从机械结构、传感器到控制程序，和跨专业同学一起拆解一台教育机器人。本场与算法竞赛时间重叠，可用于验证时间冲突规则。",
+                "主校区 · 工程训练中心 108", "周老师 · 校内邮箱 zhou@campus.example",
                 robotStart, robotStart.plusHours(2), regStart, robotStart.minusHours(2), 25, 1, 4,
                 "APPROVED", null, users.get("admin_main"), List.of("编程", "学术"), mainBoth, tagIds, campusIds, now);
         seedReviews(robotId, users.get("organizer_zhou"), users.get("admin_main"), "APPROVED", null, now);
@@ -184,6 +189,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         LocalDateTime researchStart = today.plusDays(6).atTime(19, 0);
         long researchId = insertActivity(users.get("organizer_zhou"), mainId, "研究生科研经验分享",
                 "高年级学长学姐分享选题、文献阅读与科研竞赛经历。仅限大三、大四报名：大二同学可能获得较高推荐分，但报名仍会被后端拒绝。",
+                "主校区 · 图书馆报告厅", "周老师 · 校内邮箱 zhou@campus.example",
                 researchStart, researchStart.plusMinutes(90), regStart, researchStart.minusHours(2), 50, 3, 4,
                 "APPROVED", null, users.get("admin_main"), List.of("人工智能", "学术"), mainBoth, tagIds, campusIds, now);
         seedReviews(researchId, users.get("organizer_zhou"), users.get("admin_main"), "APPROVED", null, now);
@@ -191,6 +197,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         LocalDateTime pitchStart = today.plusDays(7).atTime(14, 0);
         long pitchId = insertActivity(users.get("organizer_zhou"), mainId, "创业项目路演",
                 "面向有校园创业想法的团队开放路演舞台。每个团队 5 分钟展示、3 分钟评委交流。此活动处于待审核状态，可供校区管理员现场审核。",
+                "主校区 · 创新创业中心路演厅", "周老师 · 校内邮箱 zhou@campus.example",
                 pitchStart, pitchStart.plusHours(2), regStart, pitchStart.minusHours(2), 40, 1, 4,
                 "PENDING", null, null, List.of("创业", "学术"), mainBoth, tagIds, campusIds, now);
         jdbc.update("INSERT INTO activity_review (activity_id, actor_id, action, reason, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -199,12 +206,14 @@ public class DemoDataSeeder implements ApplicationRunner {
         LocalDateTime photoStart = today.plusDays(8).atTime(10, 0);
         insertActivity(users.get("organizer_zhou"), mainId, "春季校园摄影展",
                 "用镜头记录校园四季与青春瞬间。草稿状态，可在此体验修改保存、提交审核的完整流程。",
+                "主校区 · 美术馆一层展厅", "周老师 · 校内邮箱 zhou@campus.example",
                 photoStart, photoStart.plusHours(7), regStart, photoStart.minusHours(2), 100, 1, 4,
                 "DRAFT", null, null, List.of("艺术"), mainBoth, tagIds, campusIds, now);
 
         LocalDateTime tripStart = today.plusDays(9).atTime(9, 0);
         long tripId = insertActivity(users.get("organizer_zhou"), mainId, "校外研学参访",
                 "走进城市创新企业，了解真实业务场景。活动暂被驳回，可修改说明与时间后重新提交审核。",
+                "主校区东门集合（统一乘车）", "周老师 · 校内邮箱 zhou@campus.example",
                 tripStart, tripStart.plusHours(3), regStart, tripStart.minusHours(2), 20, 1, 4,
                 "REJECTED", "请补充交通与安全预案说明后重新提交。", users.get("admin_main"),
                 List.of("学术"), mainBoth, tagIds, campusIds, now);
@@ -234,6 +243,7 @@ public class DemoDataSeeder implements ApplicationRunner {
     }
 
     private long insertActivity(long organizerId, long campusId, String title, String description,
+                                String location, String contact,
                                 LocalDateTime startAt, LocalDateTime endAt,
                                 LocalDateTime regStartAt, LocalDateTime regEndAt,
                                 int capacity, int gradeMin, int gradeMax, String status, String rejectReason,
@@ -244,10 +254,11 @@ public class DemoDataSeeder implements ApplicationRunner {
         long id = insert("""
                 INSERT INTO activity (organizer_id, campus_id, title, description, start_at, end_at,
                     reg_start_at, reg_end_at, capacity, grade_min, grade_max, status, reject_reason,
-                    reviewed_by, reviewed_at, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    reviewed_by, reviewed_at, created_at, updated_at, location, contact)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, organizerId, campusId, title, description, startAt, endAt, regStartAt, regEndAt,
-                capacity, gradeMin, gradeMax, status, rejectReason, reviewerId, reviewedAt, createdAt, now);
+                capacity, gradeMin, gradeMax, status, rejectReason, reviewerId, reviewedAt, createdAt, now,
+                location, contact);
         for (String tag : tags) {
             jdbc.update("INSERT INTO activity_tag (activity_id, tag_id) VALUES (?, ?)", id, tagIds.get(tag));
         }

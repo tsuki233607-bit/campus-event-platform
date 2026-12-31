@@ -12,6 +12,8 @@ public record Activity(
         String campusName,
         String title,
         String description,
+        String location,
+        String contact,
         LocalDateTime startAt,
         LocalDateTime endAt,
         LocalDateTime regStartAt,

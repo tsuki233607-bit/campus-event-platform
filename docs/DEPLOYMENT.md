@@ -121,16 +121,16 @@ CREATE DATABASE IF NOT EXISTS campus_event
 CREATE USER 'campus_event_app'@'localhost' IDENTIFIED BY '${DB_PASS}';
 CREATE USER 'campus_event_app'@'127.0.0.1' IDENTIFIED BY '${DB_PASS}';
 
-GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, REFERENCES
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES
   ON campus_event.* TO 'campus_event_app'@'localhost';
-GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, REFERENCES
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES
   ON campus_event.* TO 'campus_event_app'@'127.0.0.1';
 
 FLUSH PRIVILEGES;
 SQL
 ```
 
-应用启动时会自动建表并写入演示数据。请确认 MySQL 仅监听本机：
+应用启动时会先通过 Flyway 自动执行数据库迁移（新库建表、旧库按版本升级），并在空库写入演示数据；`ALTER`、`INDEX` 权限用于后续迁移。如果已有旧部署使用过权限较少的账号，升级前需要补授权并先做一次备份。请确认 MySQL 仅监听本机：
 
 ```bash
 sudo ss -lntp | grep 3306
@@ -420,7 +420,9 @@ sudo install -o tomcat -g tomcat -m 640 /opt/campus-event/backup/ROOT.war.previo
 sudo systemctl start tomcat
 ```
 
-当前版本启动时只执行幂等的 `CREATE TABLE IF NOT EXISTS`；若后续版本加入数据库迁移，回滚代码前还需要确认数据库结构兼容。
+当前版本由 Flyway 在启动时执行迁移；`V2__notifications_and_activity_location.sql` 只新增活动地点/咨询方式两列和 `notification` 表，旧 WAR 在新结构上仍可运行。后续版本若包含不兼容的结构变更，回滚代码前必须先确认数据库结构兼容并准备好备份。
+
+站内提醒扫描默认每 5 分钟执行一次（`app.reminders.interval-ms`），按当前单实例部署设计；若以后改为多实例，需要使用共享调度/任务表或只在一个实例上启用 `APP_REMINDERS_ENABLED=true`。提醒不会发送邮件或短信。
 
 ## 10. 常见问题
 

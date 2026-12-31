@@ -51,20 +51,35 @@
             <h2>活动参与明细</h2>
             <p>使用率 = 当前有效报名数 ÷ 活动容量，保留一位小数展示。</p>
           </div>
-          <el-input v-model="keyword" placeholder="按活动名称筛选" clearable :prefix-icon="Search" class="search-input" />
+          <div class="table-tools">
+            <el-date-picker
+              v-model="dateRange"
+              class="date-filter"
+              type="daterange"
+              value-format="YYYY-MM-DD"
+              range-separator="至"
+              start-placeholder="活动开始日期"
+              end-placeholder="结束日期"
+              @change="applyDateFilter"
+            />
+            <el-input v-model="keyword" placeholder="按活动名称筛选" clearable :prefix-icon="Search" class="search-input" />
+          </div>
         </div>
 
-        <div v-if="rows.length === 0" class="empty-state">
-          <strong>{{ stats.approvedActivityCount === 0 ? '还没有已通过的活动' : '没有匹配的活动' }}</strong>
-          <p>{{ stats.approvedActivityCount === 0 ? '审核通过活动并收到学生报名后，这里会展示各项统计。' : '换一个关键词试试。' }}</p>
+        <div v-if="filteredRows.length === 0" class="empty-state">
+          <strong>{{ stats.approvedActivityCount === 0 ? '这个时间范围内没有已通过的活动' : '没有匹配的活动' }}</strong>
+          <p>{{ stats.approvedActivityCount === 0 ? '可以调整活动日期范围，或等待活动审核通过并收到学生报名。' : '换一个关键词试试。' }}</p>
         </div>
 
-        <el-table v-else :data="rows" class="stats-table">
+        <el-table v-else :data="pagedRows" class="stats-table">
           <el-table-column label="活动名称" min-width="200">
             <template #default="{ row }">
               <div class="title-cell">
                 <span class="title-mark"></span>
-                <div><strong>{{ row.title }}</strong><small>{{ fmtDateTime(row.startAt) }}</small></div>
+                <div>
+                  <strong>{{ row.title }}</strong>
+                  <small>{{ fmtDateTime(row.startAt) }} · {{ phaseMeta[row.phase]?.label || '已通过' }}</small>
+                </div>
               </div>
             </template>
           </el-table-column>
@@ -95,6 +110,16 @@
           </el-table-column>
         </el-table>
 
+        <div v-if="filteredRows.length > pageSize" class="pagination-wrap">
+          <el-pagination
+            background
+            layout="prev, pager, next, total"
+            :total="filteredRows.length"
+            :page-size="pageSize"
+            :current-page="page"
+            @current-change="page = $event"
+          />
+        </div>
         <p class="table-note"><el-icon><InfoFilled /></el-icon>待审核、已驳回与草稿活动不计入上述容量与使用率；校区汇总使用“有效报名总数 ÷ 总名额”，不对各活动百分比做简单平均。</p>
       </section>
     </template>
@@ -107,28 +132,53 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh, Calendar, UserFilled, Timer, TrendCharts, Search, InfoFilled } from '@element-plus/icons-vue'
 import { http, errorMessage } from '../api/http'
 import { authState } from '../auth'
 import type { CampusStatistics } from '../types'
 import { fmtDateTime } from '../utils'
+import { phaseMeta } from '../utils'
 
 const stats = ref<CampusStatistics | null>(null)
 const loading = ref(true)
 const keyword = ref('')
+const dateRange = ref<[string, string] | null>(null)
+const page = ref(1)
+const pageSize = 8
 
-const rows = computed(() => {
+const filteredRows = computed(() => {
   const all = stats.value?.activities || []
   const kw = keyword.value.trim().toLowerCase()
   return kw ? all.filter((r) => r.title.toLowerCase().includes(kw)) : all
 })
+const pagedRows = computed(() => {
+  const start = (page.value - 1) * pageSize
+  return filteredRows.value.slice(start, start + pageSize)
+})
+
+watch(keyword, () => {
+  page.value = 1
+})
+
+watch(filteredRows, (next) => {
+  const maxPage = Math.max(1, Math.ceil(next.length / pageSize))
+  if (page.value > maxPage) page.value = maxPage
+})
+
+function applyDateFilter() {
+  page.value = 1
+  void load()
+}
 
 async function load() {
   loading.value = true
   try {
-    const { data } = await http.get<CampusStatistics>('/admin/statistics')
+    const params: Record<string, string> = {}
+    if (dateRange.value?.[0]) params.from = dateRange.value[0]
+    if (dateRange.value?.[1]) params.to = dateRange.value[1]
+    const { data } = await http.get<CampusStatistics>('/admin/statistics', { params })
     stats.value = data
   } catch (error) {
     ElMessage.error(errorMessage(error))
@@ -462,6 +512,35 @@ onMounted(load)
     padding: 17px 14px 12px;
   }
   .search-input {
+    width: 100%;
+  }
+}
+
+.table-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.date-filter {
+  width: 270px;
+  max-width: 100%;
+}
+
+.pagination-wrap {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+@media (max-width: 620px) {
+  .table-tools {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .date-filter {
     width: 100%;
   }
 }

@@ -43,6 +43,7 @@ public class EnrollmentService {
     private final ActivityRepository activityRepository;
     private final ParticipationRepository participationRepository;
     private final UserRepository userRepository;
+    private final NotificationService notificationService;
     private final Clock clock;
     private final long lockDelayMs;
 
@@ -50,6 +51,7 @@ public class EnrollmentService {
                              ActivityRepository activityRepository,
                              ParticipationRepository participationRepository,
                              UserRepository userRepository,
+                             NotificationService notificationService,
                              Clock clock,
                              @Value("${app.lock-delay-ms:0}") long lockDelayMs) {
         this.transactionTemplate = new TransactionTemplate(transactionManager);
@@ -58,6 +60,7 @@ public class EnrollmentService {
         this.activityRepository = activityRepository;
         this.participationRepository = participationRepository;
         this.userRepository = userRepository;
+        this.notificationService = notificationService;
         this.clock = clock;
         this.lockDelayMs = lockDelayMs;
     }
@@ -256,6 +259,10 @@ public class EnrollmentService {
                 log(activityId, operatorId, entry.studentId(), "PROMOTE_SKIP", "WAITLISTED", "SKIPPED",
                         String.join(",", reasons),
                         "候补号 " + entry.queueTicket() + "：" + String.join("；", details), now);
+                if (candidate != null) {
+                    notificationService.notifyWaitlistSkipped(entry.studentId(), activity,
+                            entry.queueTicket(), details, now);
+                }
                 continue;
             }
 
@@ -265,6 +272,7 @@ public class EnrollmentService {
             participationRepository.updateStatus(entry.id(), ParticipationStatus.CONFIRMED, now);
             log(activityId, operatorId, entry.studentId(), "PROMOTE", "WAITLISTED", "CONFIRMED", null,
                     "候补号 " + entry.queueTicket() + " 复核通过，递补成功", now);
+            notificationService.notifyWaitlistPromoted(entry.studentId(), activity, entry.queueTicket(), now);
             return;
         }
     }
